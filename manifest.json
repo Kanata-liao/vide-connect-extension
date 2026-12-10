@@ -1,8 +1,8 @@
 {
-  "url": "http://localhost:5173/index.html",
+  "url": "https://kanata-liao.github.io/vide-connect-extension/index.html",
   "title": "VIDE Connect Extension",
   "description": "Prototype extension: shows project info and access token status.",
-  "icon": "http://localhost:5173/icon.svg",
+  "icon": "https://kanata-liao.github.io/vide-connect-extension/icon.svg",
   "extensionType": ["project", "3dviewer"],
   "enabled": true
 }
