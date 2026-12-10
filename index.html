@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VIDE Connect Extension</title>
+<style>
+  body { font: 14px/1.5 "Segoe UI", sans-serif; margin: 16px; color: #1b1f24; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  dl { display: grid; grid-template-columns: 9em 1fr; gap: 4px 12px; margin: 0 0 16px; }
+  dt { color: #5b6470; }
+  dd { margin: 0; word-break: break-all; }
+  button { padding: 6px 12px; margin-right: 8px; }
+  pre { background: #f3f5f7; padding: 8px; max-height: 200px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>VIDE Connect Extension</h1>
+<dl>
+  <dt>連線狀態</dt><dd id="status">連線中…</dd>
+  <dt>宿主 (host)</dt><dd id="host">-</dd>
+  <dt>專案</dt><dd id="project">-</dd>
+  <dt>Token 權限</dt><dd id="perm">未要求</dd>
+</dl>
+<button id="btnToken">要求 Access Token</button>
+<button id="btnMenu">設定左側選單</button>
+<h2 style="font-size:14px">事件記錄</h2>
+<pre id="log"></pre>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const log = (...a) => { $("log").textContent += a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ") + "\n"; };
+let API;
+
+function onEvent(event, args) {
+  // 不把完整 token 寫進畫面，只記錄事件名稱
+  log("event:", event, event === "extension.accessToken" ? "(token received)" : args);
+  if (event === "extension.accessToken") $("perm").textContent = "已取得 token";
+  if (event === "extension.command") log("command:", args && args.data);
+}
+
+async function main() {
+  try {
+    // 全域名稱依官方範例為 TrimbleConnectWorkspace
+    API = await TrimbleConnectWorkspace.connect(window.parent, onEvent, 30000);
+    $("status").textContent = "已連線";
+    $("host").textContent = String(await API.extension.getHost());
+    const project = await API.project.getProject();
+    $("project").textContent = project && (project.name + " (" + project.id + ")");
+    await API.extension.setStatusMessage("VIDE extension ready");
+  } catch (e) {
+    $("status").textContent = "連線失敗：" + e;
+    log("error:", String(e));
+  }
+}
+
+$("btnToken").onclick = async () => {
+  const r = await API.extension.requestPermission("accesstoken");
+  $("perm").textContent = (r === "pending" || r === "denied") ? r : "已取得 token";
+  log("requestPermission ->", (r === "pending" || r === "denied") ? r : "(token)");
+};
+
+$("btnMenu").onclick = async () => {
+  await API.ui.setMenu({
+    title: "VIDE",
+    icon: "http://localhost:5173/icon.svg",
+    command: "vide_main",
+    subMenus: [{ title: "Home", icon: "http://localhost:5173/icon.svg", command: "vide_home" }]
+  });
+  log("setMenu done");
+};
+
+main();
+</script>
+</body>
+</html>
