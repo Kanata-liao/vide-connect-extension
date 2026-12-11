@@ -355,7 +355,7 @@ async function listIssues() {
       `<div class="stbtns muted">狀態：` + STATUSES.filter(s => s !== i.status).map(s => `<a data-s="${s}" style="font-weight:400">${s}</a>`).join(" ｜ ") +
       ` 　<a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>`;
     d.querySelectorAll("a[data-s]").forEach(a => a.onclick = guard(async () => {
-      await API.view.updateView({ id: i.v.id, name: issueName(i.floor, i.pri, a.dataset.s, i.title) });
+      await API.view.updateView({ id: i.v.id, name: issueName(i.floor, i.pri, a.dataset.s, i.title), description: i.v.description || " " });
       log("狀態更新：", i.title, "→", a.dataset.s); await listIssues();
     }));
     d.querySelector("a").onclick = guard(async () => {
