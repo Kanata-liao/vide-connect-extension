@@ -5,71 +5,236 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VIDE Connect Extension</title>
 <style>
-  body { font: 14px/1.5 "Segoe UI", sans-serif; margin: 16px; color: #1b1f24; }
-  h1 { font-size: 18px; margin: 0 0 12px; }
-  dl { display: grid; grid-template-columns: 9em 1fr; gap: 4px 12px; margin: 0 0 16px; }
-  dt { color: #5b6470; }
-  dd { margin: 0; word-break: break-all; }
-  button { padding: 6px 12px; margin-right: 8px; }
-  pre { background: #f3f5f7; padding: 8px; max-height: 200px; overflow: auto; }
+  :root { --brand:#0063a3; --ink:#1b1f24; --mute:#5b6470; --line:#dfe3e8; --bg:#f6f8fa; --ok:#1a7f37; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  body { font: 13px/1.5 "Segoe UI","Microsoft JhengHei",sans-serif; margin: 0; color: var(--ink); background: #fff; }
+  header { display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line); }
+  header b { font-size:15px; }
+  .pill { margin-left:auto; padding:2px 10px; border-radius:99px; background:#eef0f3; color:var(--mute); font-size:12px; }
+  .pill.ok { background:#dcf5e3; color:var(--ok); }
+  .pill.bad { background:#fde4e1; color:var(--bad); }
+  nav { display:flex; border-bottom:1px solid var(--line); }
+  nav button { flex:1; padding:8px 4px; border:0; background:none; cursor:pointer; font:inherit; color:var(--mute); border-bottom:2px solid transparent; }
+  nav button.on { color:var(--brand); border-bottom-color:var(--brand); font-weight:600; }
+  section { display:none; padding:12px; }
+  section.on { display:block; }
+  dl { display:grid; grid-template-columns: 6.5em 1fr; gap:4px 10px; margin:0 0 12px; }
+  dt { color:var(--mute); } dd { margin:0; word-break:break-all; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+  button.act { padding:6px 10px; border:1px solid var(--brand); background:#fff; color:var(--brand); border-radius:6px; cursor:pointer; font:inherit; }
+  button.act:hover { background:var(--brand); color:#fff; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-all; }
+  th { color:var(--mute); font-weight:500; width:38%; }
+  .box { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px; max-height:260px; overflow:auto; margin-bottom:10px; }
+  .muted { color:var(--mute); }
+  h3 { font-size:13px; margin:12px 0 6px; }
+  img.snap { max-width:100%; border:1px solid var(--line); border-radius:6px; }
+  #log { font:11px/1.4 Consolas,monospace; white-space:pre-wrap; max-height:140px; overflow:auto; background:var(--bg); padding:6px; border-radius:6px; }
+  label.chk { display:flex; gap:6px; padding:2px 0; }
 </style>
 </head>
 <body>
-<h1>VIDE Connect Extension</h1>
-<dl>
-  <dt>連線狀態</dt><dd id="status">連線中…</dd>
-  <dt>宿主 (host)</dt><dd id="host">-</dd>
-  <dt>專案</dt><dd id="project">-</dd>
-  <dt>Token 權限</dt><dd id="perm">未要求</dd>
-</dl>
-<button id="btnToken">要求 Access Token</button>
-<button id="btnMenu">設定左側選單</button>
-<h2 style="font-size:14px">事件記錄</h2>
-<pre id="log"></pre>
+<header>
+  <b>VIDE Connect Extension</b>
+  <span id="status" class="pill">連線中…</span>
+</header>
+<nav id="tabs">
+  <button data-t="project" class="on">專案</button>
+  <button data-t="model">模型</button>
+  <button data-t="props">屬性</button>
+  <button data-t="views">視角</button>
+</nav>
+
+<section id="t-project" class="on">
+  <dl>
+    <dt>宿主</dt><dd id="host">-</dd>
+    <dt>專案名稱</dt><dd id="pname">-</dd>
+    <dt>專案 ID</dt><dd id="pid">-</dd>
+    <dt>區域</dt><dd id="pregion">-</dd>
+    <dt>成員數</dt><dd id="pmembers">-</dd>
+    <dt>介面語言</dt><dd id="plang">-</dd>
+    <dt>Token</dt><dd id="perm">未要求</dd>
+  </dl>
+  <div class="row">
+    <button class="act" id="btnProject">重新讀取專案</button>
+    <button class="act" id="btnToken">要求 Access Token</button>
+    <button class="act" id="btnMenu">設定左側選單</button>
+  </div>
+  <h3>事件記錄</h3>
+  <div id="log"></div>
+</section>
+
+<section id="t-model">
+  <div class="row">
+    <button class="act" id="btnModels">列出模型</button>
+    <button class="act" id="btnLayers">列出圖層</button>
+    <button class="act" id="btnShowAll">顯示全部</button>
+  </div>
+  <div id="models" class="box muted">按「列出模型」讀取已載入的模型。</div>
+  <h3>圖層（點選切換顯示）</h3>
+  <div id="layers" class="box muted">按「列出圖層」。</div>
+</section>
+
+<section id="t-props">
+  <div class="row">
+    <button class="act" id="btnSel">讀取選取物件屬性</button>
+    <button class="act" id="btnIso">隔離選取物件</button>
+    <button class="act" id="btnFocus">縮放到選取</button>
+  </div>
+  <div id="props" class="box muted">先在 3D 檢視器點選物件，再按「讀取選取物件屬性」。</div>
+</section>
+
+<section id="t-views">
+  <div class="row">
+    <button class="act" id="btnTop">俯視</button>
+    <button class="act" id="btnFront">前視</button>
+    <button class="act" id="btnSnap">截圖</button>
+    <button class="act" id="btnNewView">存成新視角</button>
+    <button class="act" id="btnViews">列出視角</button>
+  </div>
+  <div id="views" class="box muted">按「列出視角」讀取專案已存的視角，點名稱即可跳轉。</div>
+  <div id="snap"></div>
+</section>
 
 <script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const log = (...a) => { $("log").textContent += a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ") + "\n"; };
 let API;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const log = (...a) => { const l = $("log"); l.textContent += a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ") + "\n"; l.scrollTop = l.scrollHeight; };
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { log("error:", String(e && e.message || e)); } };
+
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "t-" + b.dataset.t));
+});
+
+// 把任意巢狀物件攤平成 key / value 列，避免依賴未知的資料結構
+function flatten(obj, prefix = "", out = []) {
+  if (obj === null || obj === undefined) return out;
+  if (typeof obj !== "object") { out.push([prefix, obj]); return out; }
+  const isArr = Array.isArray(obj);
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    const key = prefix ? prefix + (isArr ? "[" + k + "]" : "." + k) : k;
+    if (v && typeof v === "object") flatten(v, key, out); else out.push([key, v]);
+  }
+  return out;
+}
+const rowsToTable = rows => "<table>" + rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("") + "</table>";
 
 function onEvent(event, args) {
-  // 不把完整 token 寫進畫面，只記錄事件名稱
-  log("event:", event, event === "extension.accessToken" ? "(token received)" : args);
+  log("event:", event, event === "extension.accessToken" ? "(token received)" : (args === undefined ? "" : args));
   if (event === "extension.accessToken") $("perm").textContent = "已取得 token";
-  if (event === "extension.command") log("command:", args && args.data);
+}
+
+async function loadProject() {
+  const p = await API.project.getProject();
+  $("pname").textContent = p.name || "-";
+  $("pid").textContent = p.id || "-";
+  $("pregion").textContent = p.location || p.region || "-";
+  try { $("pmembers").textContent = (await API.project.getMembers()).length; } catch (e) { $("pmembers").textContent = "無法取得"; }
+  try { const u = await API.user.getUserSettings(); $("plang").textContent = u.language || JSON.stringify(u); } catch (e) {}
 }
 
 async function main() {
   try {
-    // 全域名稱依官方範例為 TrimbleConnectWorkspace
     API = await TrimbleConnectWorkspace.connect(window.parent, onEvent, 30000);
-    $("status").textContent = "已連線";
+    $("status").textContent = "已連線"; $("status").className = "pill ok";
     $("host").textContent = String(await API.extension.getHost());
-    const project = await API.project.getProject();
-    $("project").textContent = project && (project.name + " (" + project.id + ")");
+    await loadProject();
     await API.extension.setStatusMessage("VIDE extension ready");
   } catch (e) {
-    $("status").textContent = "連線失敗：" + e;
+    $("status").textContent = "連線失敗"; $("status").className = "pill bad";
     log("error:", String(e));
   }
 }
 
-$("btnToken").onclick = async () => {
+$("btnProject").onclick = guard(loadProject);
+$("btnToken").onclick = guard(async () => {
   const r = await API.extension.requestPermission("accesstoken");
   $("perm").textContent = (r === "pending" || r === "denied") ? r : "已取得 token";
-  log("requestPermission ->", (r === "pending" || r === "denied") ? r : "(token)");
-};
-
-$("btnMenu").onclick = async () => {
-  await API.ui.setMenu({
-    title: "VIDE",
-    icon: "https://kanata-liao.github.io/vide-connect-extension/icon.svg",
-    command: "vide_main",
-    subMenus: [{ title: "Home", icon: "https://kanata-liao.github.io/vide-connect-extension/icon.svg", command: "vide_home" }]
-  });
+});
+$("btnMenu").onclick = guard(async () => {
+  const icon = location.href.replace(/index\.html.*$/, "icon.svg");
+  await API.ui.setMenu({ title: "VIDE", icon, command: "vide_main", subMenus: [{ title: "Home", icon, command: "vide_home" }] });
   log("setMenu done");
-};
+});
+
+// ---- 模型 ----
+let models = [];
+$("btnModels").onclick = guard(async () => {
+  models = await API.viewer.getModels();
+  $("models").innerHTML = models.length
+    ? "<table>" + models.map(m => `<tr><th>${esc(m.name || m.id)}</th><td>${esc(m.id)}</td></tr>`).join("") + "</table>"
+    : "目前沒有載入模型";
+});
+$("btnLayers").onclick = guard(async () => {
+  if (!models.length) models = await API.viewer.getModels();
+  const box = $("layers"); box.innerHTML = "";
+  for (const m of models) {
+    const layers = await API.viewer.getLayers(m.id);
+    const h = document.createElement("div"); h.innerHTML = `<b>${esc(m.name || m.id)}</b> <span class="muted">(${layers.length})</span>`; box.appendChild(h);
+    layers.forEach(l => {
+      const lab = document.createElement("label"); lab.className = "chk";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = l.visible !== false;
+      cb.onchange = guard(async () => { l.visible = cb.checked; await API.viewer.setLayersVisibility(m.id, [l]); });
+      lab.append(cb, document.createTextNode(l.name || l.id)); box.appendChild(lab);
+    });
+  }
+});
+$("btnShowAll").onclick = guard(async () => { await API.viewer.setObjectState(undefined, { visible: "reset" }); log("show all"); });
+
+// ---- 屬性 ----
+async function selectedObjects() {
+  const sel = await API.viewer.getSelection();
+  const list = Array.isArray(sel) ? sel : (sel && sel.selection) || [];
+  return list.filter(s => s && s.modelId && (s.objectRuntimeIds || s.entityIds || []).length);
+}
+$("btnSel").onclick = guard(async () => {
+  const sel = await selectedObjects();
+  if (!sel.length) { $("props").textContent = "沒有選取任何物件。"; return; }
+  let html = "";
+  for (const s of sel) {
+    const ids = s.objectRuntimeIds || s.entityIds;
+    const props = await API.viewer.getObjectProperties(s.modelId, ids.slice(0, 5));
+    props.forEach((p, i) => { html += `<h3>物件 ${esc(ids[i])}</h3>` + rowsToTable(flatten(p)); });
+    if (ids.length > 5) html += `<p class="muted">共 ${ids.length} 個，僅顯示前 5 個。</p>`;
+  }
+  $("props").innerHTML = html;
+});
+$("btnIso").onclick = guard(async () => {
+  const sel = await selectedObjects();
+  if (!sel.length) return log("沒有選取物件");
+  await API.viewer.isolateEntities(sel.map(s => ({ modelId: s.modelId, entityIds: s.objectRuntimeIds || s.entityIds })));
+});
+$("btnFocus").onclick = guard(async () => { await API.viewer.setCamera({ selected: true }); });
+
+// ---- 視角 ----
+$("btnTop").onclick = guard(async () => { await API.viewer.setCamera("top"); });
+$("btnFront").onclick = guard(async () => { await API.viewer.setCamera("front"); });
+$("btnSnap").onclick = guard(async () => {
+  const url = await API.viewer.getSnapshot();
+  $("snap").innerHTML = `<img class="snap" src="${url}" alt="snapshot">`;
+});
+async function listViews() {
+  const views = await API.view.getViews();
+  const box = $("views"); box.innerHTML = views.length ? "" : "專案裡還沒有視角";
+  views.forEach(v => {
+    const a = document.createElement("div");
+    a.innerHTML = `<a href="#" style="color:var(--brand)">${esc(v.name || v.id)}</a>`;
+    a.firstChild.onclick = guard(async e => { e.preventDefault(); await API.view.selectView(v.id); });
+    box.appendChild(a);
+  });
+}
+$("btnViews").onclick = guard(listViews);
+$("btnNewView").onclick = guard(async () => {
+  const name = "VIDE " + new Date().toLocaleString("zh-TW", { hour12: false });
+  await API.view.createView({ name });
+  log("created view:", name);
+  await listViews();
+});
 
 main();
 </script>
