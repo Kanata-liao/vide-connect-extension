@@ -32,6 +32,7 @@
   img.snap { max-width:100%; border:1px solid var(--line); border-radius:6px; }
   #log { font:11px/1.4 Consolas,monospace; white-space:pre-wrap; max-height:140px; overflow:auto; background:var(--bg); padding:6px; border-radius:6px; }
   label.chk { display:flex; gap:6px; padding:2px 0; }
+  @media (max-width: 360px) { th, td { display:block; width:auto; } th { border:0; padding-bottom:0; } }
 </style>
 </head>
 <body>
@@ -168,15 +169,16 @@ $("btnMenu").onclick = guard(async () => {
 
 // ---- 模型 ----
 let models = [];
+const loadedModels = () => API.viewer.getModels("loaded");
 $("btnModels").onclick = guard(async () => {
-  models = await API.viewer.getModels();
+  models = await loadedModels();
   $("models").innerHTML = models.length
-    ? "<table>" + models.map(m => `<tr><th>${esc(m.name || m.id)}</th><td>${esc(m.id)}</td></tr>`).join("") + "</table>"
+    ? models.map(m => `<div><b>${esc(m.name || m.id)}</b><br><span class="muted">${esc(m.id)}</span></div>`).join("")
     : "目前沒有載入模型";
 });
 $("btnLayers").onclick = guard(async () => {
-  if (!models.length) models = await API.viewer.getModels();
-  const box = $("layers"); box.innerHTML = "";
+  models = await loadedModels();
+  const box = $("layers"); box.innerHTML = models.length ? "" : "目前沒有載入模型";
   for (const m of models) {
     const layers = await API.viewer.getLayers(m.id);
     const h = document.createElement("div"); h.innerHTML = `<b>${esc(m.name || m.id)}</b> <span class="muted">(${layers.length})</span>`; box.appendChild(h);
