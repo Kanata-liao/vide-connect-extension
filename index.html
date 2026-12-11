@@ -347,11 +347,15 @@ async function listIssues() {
       (i.v.description ? `<div class="muted">${esc(i.v.description)}</div>` : "") +
       `<div><a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>`;
     d.querySelector("a").onclick = guard(async () => {
+      // 視角只存相機與標註，不含圖層顯示，所以先套用該樓層，再還原視角
+      if (!floorData.length) await loadFloors();
+      await gotoFloor(i.floor);
       await API.view.selectView(i.v.id);
       log("跳到問題：", i.title);
     });
-    d.querySelector("a[data-x]").onclick = guard(async () => {
-      if (!confirm("刪除問題「" + i.title + "」？")) return;
+    const del = d.querySelector("a[data-x]");
+    del.onclick = guard(async () => {
+      if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "再按一次確認刪除"; return; }
       await API.view.deleteView(i.v.id); await listIssues();
     });
     box.appendChild(d);
