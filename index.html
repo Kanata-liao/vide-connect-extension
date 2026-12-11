@@ -70,6 +70,7 @@
   <div class="row">
     <button class="act" id="btnProject">重新讀取專案</button>
     <button class="act" id="btnToken">要求 Access Token</button>
+    <button id="btnTodoProbe">測試待辦 API</button>
     <button class="act" id="btnMenu">設定左側選單</button>
   </div>
   <h3>事件記錄</h3>
@@ -104,6 +105,7 @@
   </div>
   <input id="iTitle" class="inp" style="width:100%;margin-bottom:6px" placeholder="② 問題標題（例：天花板漏水）">
   <textarea id="iNote" class="inp" style="width:100%;margin-bottom:6px" rows="2" placeholder="說明（選填）"></textarea>
+  <label class="muted" style="display:block;margin-bottom:6px"><input type="checkbox" id="iTodo" checked> 同步建立 Connect 待辦（需先授權，見「專案」分頁）</label>
   <div class="row"><button class="act" id="btnIssueAdd">③ 建立問題（存成視角並標註）</button></div>
   <h3>問題清單</h3>
   <div class="row">
@@ -207,8 +209,42 @@ async function main() {
 $("btnProject").onclick = guard(loadProject);
 $("btnToken").onclick = guard(async () => {
   const r = await API.extension.requestPermission("accesstoken");
+  if (r && r !== "pending" && r !== "denied") tcToken = r;
   $("perm").textContent = (r === "pending" || r === "denied") ? r : "已取得 token";
 });
+
+// ---- Connect Core API（待辦 ToDo）----
+let tcToken = null, curProject = null;
+const REGION = { northamerica: "app", europe: "app21", asia: "app31", australia: "app32" };
+async function getToken() {
+  if (tcToken) return tcToken;
+  const r = await API.extension.requestPermission("accesstoken");
+  if (!r || r === "pending" || r === "denied") throw new Error("尚未授權（" + r + "）。請在 Connect 的授權提示按「允許」，再重試一次。");
+  tcToken = r; $("perm").textContent = "已取得 token";
+  return r;
+}
+async function tc(method, path, body) {
+  if (!curProject) curProject = await API.project.getProject();
+  const loc = String(curProject.location || curProject.region || "asia").toLowerCase();
+  const host = REGION[loc] || (loc.includes("eu") ? "app21" : loc.includes("asia") ? "app31" : loc.includes("aus") ? "app32" : "app");
+  const res = await fetch(`https://${host}.connect.trimble.com/tc/api/2.0${path}`, {
+    method, headers: { Authorization: "Bearer " + await getToken(), "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined });
+  if (res.status === 401) tcToken = null;
+  const txt = await res.text();
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${txt.slice(0, 200)}`);
+  return txt ? JSON.parse(txt) : {};
+}
+const TODO_PRI = { "高": "high", "中": "normal", "低": "low" };
+const TODO_ST = { "未處理": "NEW", "處理中": "OPEN", "已結案": "DONE" };
+const TODO_RE = /⟦todo:([^⟧]+)⟧/;
+$("btnTodoProbe").onclick = guard(async () => {
+  if (!curProject) curProject = await API.project.getProject();
+  const list = await tc("GET", `/todos?projectId=${curProject.id}`);
+  log("ToDo 數量：", Array.isArray(list) ? list.length : JSON.stringify(list).slice(0, 200));
+  $("perm").textContent = "待辦 API 可用（" + (Array.isArray(list) ? list.length : "?") + " 筆）";
+});
+
 $("btnMenu").onclick = guard(async () => {
   const icon = location.href.replace(/index\.html.*$/, "icon.svg");
   await API.ui.setMenu({ title: "VIDE", icon, command: "vide_main", subMenus: [{ title: "Home", icon, command: "vide_home" }] });
@@ -342,8 +378,13 @@ async function listIssues() {
   const q = $("fSearch").value.trim().toLowerCase(), ff = $("fFloor").value;
   const fs = $("fStatus").value;
   // Connect 在說明為空時會把名稱填進說明欄，這裡視為「無說明」
-  views.forEach(v => { if ((v.description || "").startsWith("[問題]")) v.description = ""; });
-  const items = views.map(v => { const m = ISSUE_RE.exec(v.name || ""); return m ? { v, floor: +m[1], pri: m[2], status: m[3] || "未處理", title: m[4] } : null; })
+  views.forEach(v => {
+    let d = v.description || "";
+    const tm = TODO_RE.exec(d); v._todo = tm ? tm[1] : null;
+    d = d.replace(TODO_RE, "").trim();
+    v.description = d.startsWith("[問題]") ? "" : d;
+  });
+  const items = views.map(v => { const m = ISSUE_RE.exec(v.name || ""); return m ? { v, todo: v._todo, floor: +m[1], pri: m[2], status: m[3] || "未處理", title: m[4] } : null; })
     .filter(Boolean)
     .filter(i => !ff || i.floor === +ff)
     .filter(i => !fs || i.status === fs)
@@ -352,12 +393,13 @@ async function listIssues() {
   const box = $("issues"); box.innerHTML = items.length ? "" : "沒有符合的問題";
   items.forEach(i => {
     const d = document.createElement("div"); d.className = "issue";
-    d.innerHTML = `<span class="tag ${i.pri === "高" ? "hi" : ""}">${esc(i.pri)}</span><span class="tag">${fl2(i.floor)}</span><span class="tag st st-${STATUSES.indexOf(i.status)}">${esc(i.status)}</span><a>${esc(i.title)}</a>` +
+    d.innerHTML = `<span class="tag ${i.pri === "高" ? "hi" : ""}">${esc(i.pri)}</span><span class="tag">${fl2(i.floor)}</span><span class="tag st st-${STATUSES.indexOf(i.status)}">${esc(i.status)}</span>${i.todo ? '<span class="tag" title="已同步為 Connect 待辦">待辦</span>' : ""}<a>${esc(i.title)}</a>` +
       (i.v.description ? `<div class="muted">${esc(i.v.description)}</div>` : "") +
       `<div class="stbtns muted">狀態：` + STATUSES.filter(s => s !== i.status).map(s => `<a data-s="${s}" style="font-weight:400">${s}</a>`).join(" ｜ ") +
       ` 　<a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>`;
     d.querySelectorAll("a[data-s]").forEach(a => a.onclick = guard(async () => {
-      await API.view.updateView({ id: i.v.id, name: issueName(i.floor, i.pri, a.dataset.s, i.title), description: i.v.description || " " });
+      await API.view.updateView({ id: i.v.id, name: issueName(i.floor, i.pri, a.dataset.s, i.title), description: ((i.v.description || "") + (i.todo ? ` ⟦todo:${i.todo}⟧` : "")).trim() || " " });
+      if (i.todo) { try { await tc("PUT", `/todos/${i.todo}`, { status: TODO_ST[a.dataset.s] }); log("待辦狀態已同步"); } catch (e) { log("待辦同步失敗：", String(e)); } }
       log("狀態更新：", i.title, "→", a.dataset.s); await listIssues();
     }));
     d.querySelector("a").onclick = guard(async () => {
@@ -370,6 +412,7 @@ async function listIssues() {
     const del = d.querySelector("a[data-x]");
     del.onclick = guard(async () => {
       if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "再按一次確認刪除"; return; }
+      if (i.todo) { try { await tc("DELETE", `/todos/${i.todo}`); } catch (e) { log("待辦刪除失敗：", String(e)); } }
       await API.view.deleteView(i.v.id); await listIssues();
     });
     box.appendChild(d);
@@ -389,7 +432,18 @@ $("btnIssueAdd").onclick = guard(async () => {
     const e = { positionX: lastPick.x, positionY: lastPick.y, positionZ: lastPick.z + 1500 };
     await API.markup.addTextMarkup([{ text: `${fl2(floor)} ${title}`, start: s, end: e, color: { r: 220, g: 38, b: 38, a: 255 } }]);
   }
-  await API.view.createView({ name: issueName(floor, $("iPri").value, "未處理", title), description: $("iNote").value.trim() });
+  let todoId = null;
+  const note = $("iNote").value.trim();
+  if ($("iTodo").checked) {
+    try {
+      if (!curProject) curProject = await API.project.getProject();
+      const pos = lastPick ? `（位置 x ${(lastPick.x / 1000).toFixed(1)}, y ${(lastPick.y / 1000).toFixed(1)}, z ${(lastPick.z / 1000).toFixed(1)} m）` : "";
+      const t = await tc("POST", "/todos", { projectId: curProject.id, label: `[${fl2(floor)}] ${title}`,
+        description: `${note}\n樓層：${fl2(floor)} ${pos}\n（由 VIDE Connect Extension 建立）`.trim(), priority: TODO_PRI[$("iPri").value] });
+      todoId = t.id; log("已建立待辦：", todoId);
+    } catch (e) { log("待辦建立失敗（問題仍會建立）：", String(e)); }
+  }
+  await API.view.createView({ name: issueName(floor, $("iPri").value, "未處理", title), description: (note + (todoId ? ` ⟦todo:${todoId}⟧` : "")).trim() });
   $("iTitle").value = ""; $("iNote").value = "";
   log("已建立問題：", fl2(floor), title);
   await listIssues();
