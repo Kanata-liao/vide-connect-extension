@@ -32,6 +32,11 @@
   img.snap { max-width:100%; border:1px solid var(--line); border-radius:6px; }
   #log { font:11px/1.4 Consolas,monospace; white-space:pre-wrap; max-height:140px; overflow:auto; background:var(--bg); padding:6px; border-radius:6px; }
   label.chk { display:flex; gap:6px; padding:2px 0; }
+  .inp { padding:5px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .issue { padding:6px 0; border-bottom:1px solid var(--line); }
+  .issue a { color:var(--brand); font-weight:600; cursor:pointer; text-decoration:none; }
+  .tag { display:inline-block; padding:0 6px; border-radius:4px; background:#eef0f3; font-size:11px; margin-right:4px; }
+  .tag.hi { background:#fde4e1; color:var(--bad); }
   @media (max-width: 360px) { th, td { display:block; width:auto; } th { border:0; padding-bottom:0; } }
 </style>
 </head>
@@ -43,6 +48,7 @@
 <nav id="tabs">
   <button data-t="project" class="on">專案</button>
   <button data-t="floors">樓層</button>
+  <button data-t="issues">問題</button>
   <button data-t="model">模型</button>
   <button data-t="props">屬性</button>
   <button data-t="views">視角</button>
@@ -85,6 +91,25 @@
   <div id="floorNow" class="muted" style="margin-bottom:6px">尚未選擇樓層</div>
   <div id="floors" class="box muted" style="max-height:340px">按「讀取樓層」。樓層以標籤名稱 F01、F02… 辨識。</div>
   <div class="row"><button class="act" id="btnFloorView">把此層存成視角</button></div>
+</section>
+
+<section id="t-issues">
+  <h3 style="margin-top:0">新增問題</h3>
+  <div id="pickInfo" class="muted" style="margin-bottom:6px">① 先在 3D 檢視器點一下問題位置。</div>
+  <div class="row">
+    <select id="iFloor" class="inp"></select>
+    <select id="iPri" class="inp"><option>高</option><option selected>中</option><option>低</option></select>
+  </div>
+  <input id="iTitle" class="inp" style="width:100%;margin-bottom:6px" placeholder="② 問題標題（例：天花板漏水）">
+  <textarea id="iNote" class="inp" style="width:100%;margin-bottom:6px" rows="2" placeholder="說明（選填）"></textarea>
+  <div class="row"><button class="act" id="btnIssueAdd">③ 建立問題（存成視角並標註）</button></div>
+  <h3>問題清單</h3>
+  <div class="row">
+    <select id="fFloor" class="inp"><option value="">全部樓層</option></select>
+    <input id="fSearch" class="inp" placeholder="搜尋標題／說明" style="flex:1;min-width:6em">
+    <button class="act" id="btnIssueList">重新整理</button>
+  </div>
+  <div id="issues" class="box muted" style="max-height:300px">按「重新整理」。</div>
 </section>
 
 <section id="t-model">
@@ -240,6 +265,7 @@ async function loadFloors() {
     box.appendChild(b);
   });
   $("floorNow").textContent = `共 ${floorData.length} 層，點選樓層跳轉`;
+  fillFloorSelects();
 }
 async function applyVisibility(pred) {
   const byModel = new Map();
@@ -257,6 +283,7 @@ async function gotoFloor(n) {
   const mode = document.querySelector('input[name="fmode"]:checked').value;
   await applyVisibility(k => k !== Infinity && (mode === "only" ? k === n : k <= n));
   curFloor = n;
+  $("iFloor").value = n;
   document.querySelectorAll("#floors button").forEach(b => {
     const on = +b.dataset.n === n;
     b.style.background = on ? "var(--brand)" : ""; b.style.color = on ? "#fff" : "";
@@ -278,6 +305,75 @@ $("btnFloorView").onclick = guard(async () => {
   const name = "F" + String(curFloor).padStart(2, "0") + " 平面";
   await API.view.createView({ name });
   log("created view:", name);
+});
+
+// ---- 問題標示（以專案視角 + 文字標註實作）----
+// 命名規則：[問題][F12][高] 標題；說明放在視角 description。
+let lastPick = null;
+const ISSUE_RE = /^\[問題\]\[F(\d+)\]\[(.)\]\s*(.*)$/;
+const fl2 = n => "F" + String(n).padStart(2, "0");
+function fillFloorSelects() {
+  const ns = floorData.map(f => f.n);
+  $("iFloor").innerHTML = ns.map(n => `<option value="${n}">${fl2(n)}</option>`).join("") || '<option value="0">（未讀取樓層）</option>';
+  const keep = $("fFloor").value;
+  $("fFloor").innerHTML = '<option value="">全部樓層</option>' + ns.map(n => `<option value="${n}">${fl2(n)}</option>`).join("");
+  $("fFloor").value = keep;
+  if (curFloor) $("iFloor").value = curFloor;
+}
+
+// 記住最近一次在檢視器點選的位置（Connect 回報單位為公尺，標註需毫米）
+const _onEvent = onEvent;
+onEvent = function (event, args) {
+  if (event === "viewer.onPicked" && args && args.data && args.data.position) {
+    const p = args.data.position;
+    lastPick = { x: p.x * 1000, y: p.y * 1000, z: p.z * 1000, modelId: args.data.modelId, objectId: args.data.objectRuntimeId };
+    $("pickInfo").textContent = `已選位置：x ${p.x.toFixed(1)}, y ${p.y.toFixed(1)}, z ${p.z.toFixed(1)} m`;
+  }
+  _onEvent(event, args);
+};
+
+async function listIssues() {
+  const views = await API.view.getViews();
+  const q = $("fSearch").value.trim().toLowerCase(), ff = $("fFloor").value;
+  const items = views.map(v => { const m = ISSUE_RE.exec(v.name || ""); return m ? { v, floor: +m[1], pri: m[2], title: m[3] } : null; })
+    .filter(Boolean)
+    .filter(i => !ff || i.floor === +ff)
+    .filter(i => !q || (i.title + " " + (i.v.description || "")).toLowerCase().includes(q))
+    .sort((a, b) => b.floor - a.floor);
+  const box = $("issues"); box.innerHTML = items.length ? "" : "沒有符合的問題";
+  items.forEach(i => {
+    const d = document.createElement("div"); d.className = "issue";
+    d.innerHTML = `<span class="tag ${i.pri === "高" ? "hi" : ""}">${esc(i.pri)}</span><span class="tag">${fl2(i.floor)}</span><a>${esc(i.title)}</a>` +
+      (i.v.description ? `<div class="muted">${esc(i.v.description)}</div>` : "") +
+      `<div><a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>`;
+    d.querySelector("a").onclick = guard(async () => {
+      await API.view.selectView(i.v.id);
+      log("跳到問題：", i.title);
+    });
+    d.querySelector("a[data-x]").onclick = guard(async () => {
+      if (!confirm("刪除問題「" + i.title + "」？")) return;
+      await API.view.deleteView(i.v.id); await listIssues();
+    });
+    box.appendChild(d);
+  });
+}
+$("btnIssueList").onclick = guard(async () => { if (!floorData.length) await loadFloors(); await listIssues(); });
+$("fFloor").onchange = guard(listIssues);
+$("fSearch").oninput = guard(listIssues);
+$("btnIssueAdd").onclick = guard(async () => {
+  const title = $("iTitle").value.trim();
+  if (!title) return log("請輸入問題標題");
+  if (!floorData.length) await loadFloors();
+  const floor = +$("iFloor").value;
+  if (lastPick) {
+    const s = { positionX: lastPick.x, positionY: lastPick.y, positionZ: lastPick.z, modelId: lastPick.modelId, objectId: lastPick.objectId };
+    const e = { positionX: lastPick.x, positionY: lastPick.y, positionZ: lastPick.z + 1500 };
+    await API.markup.addTextMarkup([{ text: `${fl2(floor)} ${title}`, start: s, end: e, color: { r: 220, g: 38, b: 38, a: 255 } }]);
+  }
+  await API.view.createView({ name: `[問題][${fl2(floor)}][${$("iPri").value}] ${title}`, description: $("iNote").value.trim() });
+  $("iTitle").value = ""; $("iNote").value = "";
+  log("已建立問題：", fl2(floor), title);
+  await listIssues();
 });
 
 // ---- 屬性 ----
