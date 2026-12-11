@@ -37,6 +37,8 @@
   .issue a { color:var(--brand); font-weight:600; cursor:pointer; text-decoration:none; }
   .tag { display:inline-block; padding:0 6px; border-radius:4px; background:#eef0f3; font-size:11px; margin-right:4px; }
   .tag.hi { background:#fde4e1; color:var(--bad); }
+  .tag.st-0 { background:#fff1d6; color:#9a6700; } .tag.st-1 { background:#dbeafe; color:#1d4ed8; } .tag.st-2 { background:#dcf5e3; color:var(--ok); }
+  .stbtns a { cursor:pointer; color:var(--brand); }
   @media (max-width: 360px) { th, td { display:block; width:auto; } th { border:0; padding-bottom:0; } }
 </style>
 </head>
@@ -106,6 +108,7 @@
   <h3>問題清單</h3>
   <div class="row">
     <select id="fFloor" class="inp"><option value="">全部樓層</option></select>
+    <select id="fStatus" class="inp"><option value="">全部狀態</option><option>未處理</option><option>處理中</option><option>已結案</option></select>
     <input id="fSearch" class="inp" placeholder="搜尋標題／說明" style="flex:1;min-width:6em">
     <button class="act" id="btnIssueList">重新整理</button>
   </div>
@@ -310,7 +313,9 @@ $("btnFloorView").onclick = guard(async () => {
 // ---- 問題標示（以專案視角 + 文字標註實作）----
 // 命名規則：[問題][F12][高] 標題；說明放在視角 description。
 let lastPick = null;
-const ISSUE_RE = /^\[問題\]\[F(\d+)\]\[(.)\]\s*(.*)$/;
+const ISSUE_RE = /^\[問題\]\[F(\d+)\]\[(.)\](?:\[(未處理|處理中|已結案)\])?\s*(.*)$/;
+const STATUSES = ["未處理", "處理中", "已結案"];
+const issueName = (floor, pri, status, title) => `[問題][F${String(floor).padStart(2, "0")}][${pri}][${status}] ${title}`;
 const fl2 = n => "F" + String(n).padStart(2, "0");
 function fillFloorSelects() {
   const ns = floorData.map(f => f.n);
@@ -335,17 +340,24 @@ onEvent = function (event, args) {
 async function listIssues() {
   const views = await API.view.getViews();
   const q = $("fSearch").value.trim().toLowerCase(), ff = $("fFloor").value;
-  const items = views.map(v => { const m = ISSUE_RE.exec(v.name || ""); return m ? { v, floor: +m[1], pri: m[2], title: m[3] } : null; })
+  const fs = $("fStatus").value;
+  const items = views.map(v => { const m = ISSUE_RE.exec(v.name || ""); return m ? { v, floor: +m[1], pri: m[2], status: m[3] || "未處理", title: m[4] } : null; })
     .filter(Boolean)
     .filter(i => !ff || i.floor === +ff)
+    .filter(i => !fs || i.status === fs)
     .filter(i => !q || (i.title + " " + (i.v.description || "")).toLowerCase().includes(q))
     .sort((a, b) => b.floor - a.floor);
   const box = $("issues"); box.innerHTML = items.length ? "" : "沒有符合的問題";
   items.forEach(i => {
     const d = document.createElement("div"); d.className = "issue";
-    d.innerHTML = `<span class="tag ${i.pri === "高" ? "hi" : ""}">${esc(i.pri)}</span><span class="tag">${fl2(i.floor)}</span><a>${esc(i.title)}</a>` +
+    d.innerHTML = `<span class="tag ${i.pri === "高" ? "hi" : ""}">${esc(i.pri)}</span><span class="tag">${fl2(i.floor)}</span><span class="tag st st-${STATUSES.indexOf(i.status)}">${esc(i.status)}</span><a>${esc(i.title)}</a>` +
       (i.v.description ? `<div class="muted">${esc(i.v.description)}</div>` : "") +
-      `<div><a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>`;
+      `<div class="stbtns muted">狀態：` + STATUSES.filter(s => s !== i.status).map(s => `<a data-s="${s}" style="font-weight:400">${s}</a>`).join(" ｜ ") +
+      ` 　<a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>`;
+    d.querySelectorAll("a[data-s]").forEach(a => a.onclick = guard(async () => {
+      await API.view.updateView({ id: i.v.id, name: issueName(i.floor, i.pri, a.dataset.s, i.title) });
+      log("狀態更新：", i.title, "→", a.dataset.s); await listIssues();
+    }));
     d.querySelector("a").onclick = guard(async () => {
       // 視角只存相機與標註，不含圖層顯示，所以先套用該樓層，再還原視角
       if (!floorData.length) await loadFloors();
@@ -363,6 +375,7 @@ async function listIssues() {
 }
 $("btnIssueList").onclick = guard(async () => { if (!floorData.length) await loadFloors(); await listIssues(); });
 $("fFloor").onchange = guard(listIssues);
+$("fStatus").onchange = guard(listIssues);
 $("fSearch").oninput = guard(listIssues);
 $("btnIssueAdd").onclick = guard(async () => {
   const title = $("iTitle").value.trim();
@@ -374,7 +387,7 @@ $("btnIssueAdd").onclick = guard(async () => {
     const e = { positionX: lastPick.x, positionY: lastPick.y, positionZ: lastPick.z + 1500 };
     await API.markup.addTextMarkup([{ text: `${fl2(floor)} ${title}`, start: s, end: e, color: { r: 220, g: 38, b: 38, a: 255 } }]);
   }
-  await API.view.createView({ name: `[問題][${fl2(floor)}][${$("iPri").value}] ${title}`, description: $("iNote").value.trim() });
+  await API.view.createView({ name: issueName(floor, $("iPri").value, "未處理", title), description: $("iNote").value.trim() });
   $("iTitle").value = ""; $("iNote").value = "";
   log("已建立問題：", fl2(floor), title);
   await listIssues();
