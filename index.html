@@ -42,6 +42,7 @@
 </header>
 <nav id="tabs">
   <button data-t="project" class="on">專案</button>
+  <button data-t="floors">樓層</button>
   <button data-t="model">模型</button>
   <button data-t="props">屬性</button>
   <button data-t="views">視角</button>
@@ -65,6 +66,25 @@
   </div>
   <h3>事件記錄</h3>
   <div id="log"></div>
+</section>
+
+<section id="t-floors">
+  <div class="row">
+    <button class="act" id="btnFloors">讀取樓層</button>
+    <button class="act" id="btnFloorAll">顯示全部</button>
+  </div>
+  <div class="row">
+    <label class="chk"><input type="radio" name="fmode" value="only" checked> 只看此層</label>
+    <label class="chk"><input type="radio" name="fmode" value="upto"> 此層以下（剖開看）</label>
+  </div>
+  <div class="row">
+    <label class="chk"><input type="checkbox" id="fTop" checked> 自動切俯視</label>
+    <input id="fJump" type="number" min="1" placeholder="樓層號" style="width:5.5em;padding:5px;border:1px solid var(--line);border-radius:6px">
+    <button class="act" id="btnJump">前往</button>
+  </div>
+  <div id="floorNow" class="muted" style="margin-bottom:6px">尚未選擇樓層</div>
+  <div id="floors" class="box muted" style="max-height:340px">按「讀取樓層」。樓層以標籤名稱 F01、F02… 辨識。</div>
+  <div class="row"><button class="act" id="btnFloorView">把此層存成視角</button></div>
 </section>
 
 <section id="t-model">
@@ -191,6 +211,74 @@ $("btnLayers").onclick = guard(async () => {
   }
 });
 $("btnShowAll").onclick = guard(async () => { await API.viewer.setObjectState(undefined, { visible: "reset" }); log("show all"); });
+
+// ---- 樓層導覽（以標籤 F01~Fnn 辨識）----
+let floorData = [];   // [{ n, modelId, layer }]
+let otherLayers = []; // 非樓層標籤（例如 Roof）
+let curFloor = null;
+const FLOOR_RE = /^F0*(\d{1,3})$/i;
+async function loadFloors() {
+  floorData = []; otherLayers = [];
+  const ms = await loadedModels();
+  for (const m of ms) {
+    const layers = await API.viewer.getLayers(m.id);
+    layers.forEach(l => {
+      const hit = FLOOR_RE.exec(String(l.name || "").trim());
+      if (hit) floorData.push({ n: +hit[1], modelId: m.id, layer: l });
+      else if (/^roof$/i.test(l.name || "")) otherLayers.push({ modelId: m.id, layer: l });
+    });
+  }
+  floorData.sort((a, b) => b.n - a.n);
+  const box = $("floors");
+  if (!floorData.length) { box.textContent = "找不到樓層標籤（需命名為 F01、F02…）。請確認模型已載入。"; return; }
+  box.innerHTML = "";
+  box.style.display = "grid"; box.style.gridTemplateColumns = "repeat(4, 1fr)"; box.style.gap = "4px";
+  floorData.forEach(f => {
+    const b = document.createElement("button");
+    b.className = "act"; b.textContent = "F" + String(f.n).padStart(2, "0"); b.dataset.n = f.n;
+    b.onclick = guard(() => gotoFloor(f.n));
+    box.appendChild(b);
+  });
+  $("floorNow").textContent = `共 ${floorData.length} 層，點選樓層跳轉`;
+}
+async function applyVisibility(pred) {
+  const byModel = new Map();
+  const push = (modelId, layer, vis) => {
+    if (!byModel.has(modelId)) byModel.set(modelId, []);
+    byModel.get(modelId).push(Object.assign({}, layer, { visible: vis }));
+  };
+  floorData.forEach(f => push(f.modelId, f.layer, pred(f.n)));
+  otherLayers.forEach(o => push(o.modelId, o.layer, pred(Infinity)));
+  for (const [mid, arr] of byModel) await API.viewer.setLayersVisibility(mid, arr);
+}
+async function gotoFloor(n) {
+  if (!floorData.length) await loadFloors();
+  if (!floorData.some(f => f.n === n)) { log("沒有第", n, "層"); return; }
+  const mode = document.querySelector('input[name="fmode"]:checked').value;
+  await applyVisibility(k => k !== Infinity && (mode === "only" ? k === n : k <= n));
+  curFloor = n;
+  document.querySelectorAll("#floors button").forEach(b => {
+    const on = +b.dataset.n === n;
+    b.style.background = on ? "var(--brand)" : ""; b.style.color = on ? "#fff" : "";
+  });
+  $("floorNow").textContent = "目前：F" + String(n).padStart(2, "0") + (mode === "only" ? "（只看此層）" : "（此層以下）");
+  if ($("fTop").checked) await API.viewer.setCamera("top");
+}
+$("btnFloors").onclick = guard(loadFloors);
+$("btnFloorAll").onclick = guard(async () => {
+  if (!floorData.length) await loadFloors();
+  await applyVisibility(() => true); curFloor = null; $("floorNow").textContent = "顯示全部樓層";
+  document.querySelectorAll("#floors button").forEach(b => { b.style.background = ""; b.style.color = ""; });
+});
+$("btnJump").onclick = guard(async () => { const n = parseInt($("fJump").value, 10); if (n) await gotoFloor(n); });
+$("fJump").onkeydown = e => { if (e.key === "Enter") $("btnJump").click(); };
+document.querySelectorAll('input[name="fmode"]').forEach(r => r.onchange = guard(async () => { if (curFloor) await gotoFloor(curFloor); }));
+$("btnFloorView").onclick = guard(async () => {
+  if (!curFloor) return log("請先選擇樓層");
+  const name = "F" + String(curFloor).padStart(2, "0") + " 平面";
+  await API.view.createView({ name });
+  log("created view:", name);
+});
 
 // ---- 屬性 ----
 async function selectedObjects() {
