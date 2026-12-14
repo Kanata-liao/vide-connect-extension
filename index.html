@@ -50,6 +50,7 @@
 <nav id="tabs">
   <button data-t="project" class="on">專案</button>
   <button data-t="floors">樓層</button>
+  <button data-t="seq">工序</button>
   <button data-t="issues">問題</button>
   <button data-t="model">模型</button>
   <button data-t="props">屬性</button>
@@ -94,6 +95,30 @@
   <div id="floorNow" class="muted" style="margin-bottom:6px">尚未選擇樓層</div>
   <div id="floors" class="box muted" style="max-height:340px">按「讀取樓層」。樓層以標籤名稱 F01、F02… 辨識。</div>
   <div class="row"><button class="act" id="btnFloorView">把此層存成視角</button></div>
+</section>
+
+<section id="t-seq">
+  <div class="row">
+    <button class="act" id="btnSeqLoad">讀取圖層</button>
+    <button class="act" id="btnSeqAll">顯示全部</button>
+  </div>
+  <div class="row">
+    <button class="act" id="btnSeqPrev">◀ 上一步</button>
+    <button class="act" id="btnSeqPlay">▶ 播放</button>
+    <button class="act" id="btnSeqNext">下一步 ▶</button>
+  </div>
+  <input type="range" id="seqRange" min="1" max="1" value="1" style="width:100%">
+  <div id="seqNow" style="margin:4px 0 8px;font-weight:600">按「讀取圖層」開始</div>
+  <div class="row">
+    <label class="chk"><input type="checkbox" id="seqOnly"> 只看本工序</label>
+    <label class="chk"><input type="checkbox" id="seqEnv"> 顯示周邊建物</label>
+    <label class="chk">每步 <select id="seqSpeed" class="inp" style="padding:1px"><option value="1000">1 秒</option><option value="2000" selected>2 秒</option><option value="4000">4 秒</option></select></label>
+  </div>
+  <div id="seqSteps" class="box muted" style="max-height:220px">尚未讀取。</div>
+  <details><summary class="muted">圖層分組（可調整，會記在這台電腦）</summary>
+    <div id="seqMap" class="box" style="max-height:260px;margin-top:6px"></div>
+    <button class="act" id="btnSeqReset">還原預設分組</button>
+  </details>
 </section>
 
 <section id="t-issues">
@@ -448,6 +473,136 @@ $("btnIssueAdd").onclick = guard(async () => {
   log("已建立問題：", fl2(floor), title);
   await listIssues();
 });
+
+// ---- 工序（施工順序播放）----
+// 依序比對，先符合者為準。要換模型時只需調整這張表或在畫面上改分組。
+const SEQ_PHASES = [
+  ["基地與街道", /^s_|street|site|^grid$|基地|軸線/i],
+  ["基礎", /foundation|footing|基礎/i],
+  ["柱", /column|柱/i],
+  ["樓板", /^floors?$|slab|樓板/i],
+  ["屋架與樑", /rafter|beam|truss|屋架|樑|梁/i],
+  ["屋頂", /^roof|屋頂/i],
+  ["牆", /wall|牆/i],
+  ["門窗", /door|window|門|窗/i],
+  ["欄杆與植栽", /handrail|plant|欄杆|植栽/i],
+  ["室內裝修與家具", /light|table|seating|decor|coffee|music|mats|furniture|figure|家具|裝修/i]
+];
+const SEQ_KEY = "vide.seq.map";
+let seq = { layers: [], names: [], map: {}, steps: [], at: 1, timer: null, run: 0 };
+const seqSaved = () => { try { return JSON.parse(localStorage.getItem(SEQ_KEY) || "{}"); } catch (e) { return {}; } };
+const seqStore = m => { try { localStorage.setItem(SEQ_KEY, JSON.stringify(m)); } catch (e) {} };
+function seqDefault(name, floorMode) {
+  if (/^3d bldgs|buildings?/i.test(name)) return "env";
+  if (/^dimensions?$|尺寸/i.test(name)) return "hide";
+  if (/^(layer0|untagged)$/i.test(name)) return "always";
+  if (floorMode) {
+    const f = FLOOR_RE.exec(name.trim());
+    if (f) return "F" + String(+f[1]).padStart(2, "0");
+    return /^roof$|屋頂/i.test(name) ? "屋頂" : "always";
+  }
+  const hit = SEQ_PHASES.find(p => p[1].test(name));
+  return hit ? hit[0] : "always";
+}
+async function seqLoad() {
+  seqStop();
+  seq.layers = [];
+  for (const m of await loadedModels()) {
+    (await API.viewer.getLayers(m.id)).forEach(l => seq.layers.push({ modelId: m.id, layer: l, name: String(l.name || "") }));
+  }
+  if (!seq.layers.length) { $("seqSteps").textContent = "找不到圖層。請先載入模型。"; return; }
+  seqBuild();
+  seq.at = 1; seqRender();
+  $("seqNow").textContent = `共 ${seq.steps.length} 步，按播放或下一步`;
+}
+function seqBuild() {
+  const floors = seq.layers.filter(x => FLOOR_RE.test(x.name.trim())).map(x => "F" + String(+FLOOR_RE.exec(x.name.trim())[1]).padStart(2, "0"));
+  const floorMode = floors.length >= 3;
+  seq.names = floorMode ? [...new Set(floors)].sort().concat("屋頂") : SEQ_PHASES.map(p => p[0]);
+  const saved = seqSaved();
+  seq.map = {};
+  seq.layers.forEach(x => {
+    const g = saved[x.name];
+    seq.map[x.name] = g && (seq.names.includes(g) || ["env", "hide", "always"].includes(g)) ? g : seqDefault(x.name, floorMode);
+  });
+  seq.steps = seq.names.filter(n => Object.values(seq.map).includes(n));
+  $("seqRange").max = Math.max(1, seq.steps.length);
+  const opts = g => [["always", "一直顯示"], ["env", "周邊建物"], ["hide", "不顯示"]].concat(seq.names.map(n => [n, n]))
+    .map(([v, t]) => `<option value="${esc(v)}" ${v === g ? "selected" : ""}>${esc(t)}</option>`).join("");
+  $("seqMap").innerHTML = Object.keys(seq.map).sort().map(n =>
+    `<div class="row" style="margin:0 0 3px;flex-wrap:nowrap"><span style="flex:1;overflow:hidden;text-overflow:ellipsis" title="${esc(n)}">${esc(n)}</span><select class="inp" style="padding:1px;width:8.5em" data-l="${esc(n)}">${opts(seq.map[n])}</select></div>`).join("");
+  $("seqMap").querySelectorAll("select").forEach(sel => sel.onchange = guard(async () => {
+    const m = seqSaved(); m[sel.dataset.l] = sel.value; seqStore(m);
+    const open = seq.at; seqBuild(); seq.at = Math.min(open, seq.steps.length); await seqShow(seq.at);
+  }));
+}
+function seqRender() {
+  $("seqRange").value = seq.at;
+  $("seqSteps").innerHTML = seq.steps.map((n, i) => {
+    const count = Object.values(seq.map).filter(v => v === n).length;
+    const on = i + 1 === seq.at;
+    return `<div data-i="${i + 1}" style="cursor:pointer;padding:2px 6px;border-radius:4px;${on ? "background:var(--brand);color:#fff" : ""}">${i + 1}. ${esc(n)} <span style="opacity:.7">（${count} 圖層）</span></div>`;
+  }).join("");
+  $("seqSteps").querySelectorAll("[data-i]").forEach(d => d.onclick = guard(async () => { seqStop(); await seqShow(+d.dataset.i); }));
+}
+async function seqApply(visible) {
+  const byModel = new Map();
+  seq.layers.forEach(x => {
+    if (!byModel.has(x.modelId)) byModel.set(x.modelId, []);
+    byModel.get(x.modelId).push(Object.assign({}, x.layer, { visible: visible(x) }));
+  });
+  for (const [mid, arr] of byModel) await API.viewer.setLayersVisibility(mid, arr);
+}
+async function seqShow(k) {
+  if (!seq.layers.length) await seqLoad();
+  if (!seq.steps.length) return log("沒有可播放的工序");
+  seq.at = Math.min(Math.max(1, k), seq.steps.length);
+  const only = $("seqOnly").checked, env = $("seqEnv").checked;
+  await seqApply(x => {
+    const g = seq.map[x.name];
+    if (g === "always") return true;
+    if (g === "env") return env;
+    if (g === "hide") return false;
+    const i = seq.steps.indexOf(g) + 1;
+    return only ? i === seq.at : i <= seq.at;
+  });
+  $("seqNow").textContent = `第 ${seq.at} / ${seq.steps.length} 步：${seq.steps[seq.at - 1]}`;
+  seqRender();
+}
+function seqStop() {
+  seq.run++; clearTimeout(seq.timer); seq.timer = null;
+  $("btnSeqPlay").textContent = "▶ 播放";
+}
+async function seqPlay() {
+  if (seq.timer) return seqStop();
+  if (!seq.layers.length) await seqLoad();
+  if (!seq.steps.length) return;
+  const run = ++seq.run;
+  $("btnSeqPlay").textContent = "⏸ 暫停";
+  let k = seq.at >= seq.steps.length || !$("seqNow").textContent.startsWith("第") ? 1 : seq.at + 1;
+  const tick = guard(async () => {
+    if (run !== seq.run) return;
+    await seqShow(k);
+    if (run !== seq.run) return;
+    if (k >= seq.steps.length) return seqStop();
+    k++;
+    seq.timer = setTimeout(tick, +$("seqSpeed").value);
+  });
+  seq.timer = setTimeout(tick, 0);
+}
+$("btnSeqLoad").onclick = guard(seqLoad);
+$("btnSeqPlay").onclick = guard(seqPlay);
+$("btnSeqNext").onclick = guard(async () => { seqStop(); await seqShow($("seqNow").textContent.startsWith("第") ? seq.at + 1 : 1); });
+$("btnSeqPrev").onclick = guard(async () => { seqStop(); await seqShow(seq.at - 1); });
+$("seqRange").onchange = guard(async () => { seqStop(); await seqShow(+$("seqRange").value); });
+$("seqOnly").onchange = $("seqEnv").onchange = guard(async () => { if (seq.layers.length) await seqShow(seq.at); });
+$("btnSeqAll").onclick = guard(async () => {
+  seqStop();
+  if (!seq.layers.length) await seqLoad();
+  await seqApply(() => true);
+  $("seqNow").textContent = "已顯示全部圖層";
+});
+$("btnSeqReset").onclick = guard(async () => { seqStore({}); await seqLoad(); });
 
 // ---- 屬性 ----
 async function selectedObjects() {
