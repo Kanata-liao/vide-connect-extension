@@ -113,7 +113,7 @@
   <div id="seqNow" style="margin:4px 0 8px;font-weight:600">按「讀取圖層」開始</div>
   <div class="row">
     <label class="chk"><input type="checkbox" id="seqOnly"> 只看本工序</label>
-    <label class="chk"><input type="checkbox" id="seqEnv"> 顯示周邊建物</label>
+    <label class="chk"><input type="checkbox" id="seqEnv"> 顯示周邊與未分類</label>
     <label class="chk">每步 <select id="seqSpeed" class="inp" style="padding:1px"><option value="1000">1 秒</option><option value="2000" selected>2 秒</option><option value="4000">4 秒</option></select></label>
   </div>
   <div id="seqSteps" class="box muted" style="max-height:220px">尚未讀取。</div>
@@ -497,7 +497,10 @@ const seqStore = m => { try { localStorage.setItem(SEQ_KEY, JSON.stringify(m)); 
 function seqDefault(name, floorMode) {
   if (/^3d bldgs|buildings?/i.test(name)) return "env";
   if (/^dimensions?$|尺寸/i.test(name)) return "hide";
-  if (/^(layer0|untagged)$/i.test(name)) return "always";
+  if (/^(layer0|untagged)$/i.test(name)) {
+    const tagged = seq.layers.filter(x => SEQ_PHASES.slice(1).some(p => p[1].test(x.name))).length;
+    return floorMode || tagged >= 3 ? "env" : "always";
+  }
   if (floorMode) {
     const f = FLOOR_RE.exec(name.trim());
     if (f) return "F" + String(+f[1]).padStart(2, "0");
@@ -529,10 +532,10 @@ function seqBuild() {
   });
   seq.steps = seq.names.filter(n => Object.values(seq.map).includes(n));
   $("seqRange").max = Math.max(1, seq.steps.length);
-  const opts = g => [["always", "一直顯示"], ["env", "周邊建物"], ["hide", "不顯示"]].concat(seq.names.map(n => [n, n]))
+  const opts = g => [["always", "一直顯示"], ["env", "周邊與未分類"], ["hide", "不顯示"]].concat(seq.names.map(n => [n, n]))
     .map(([v, t]) => `<option value="${esc(v)}" ${v === g ? "selected" : ""}>${esc(t)}</option>`).join("");
   $("seqMap").innerHTML = Object.keys(seq.map).sort().map(n =>
-    `<div class="row" style="margin:0 0 3px;flex-wrap:nowrap"><span style="flex:1;overflow:hidden;text-overflow:ellipsis" title="${esc(n)}">${esc(n)}</span><select class="inp" style="padding:1px;width:8.5em" data-l="${esc(n)}">${opts(seq.map[n])}</select></div>`).join("");
+    `<div style="display:flex;gap:6px;align-items:center;margin-bottom:3px"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(n)}">${esc(n)}</span><select class="inp" style="padding:1px;width:8em;flex:none" data-l="${esc(n)}">${opts(seq.map[n])}</select></div>`).join("");
   $("seqMap").querySelectorAll("select").forEach(sel => sel.onchange = guard(async () => {
     const m = seqSaved(); m[sel.dataset.l] = sel.value; seqStore(m);
     const open = seq.at; seqBuild(); seq.at = Math.min(open, seq.steps.length); await seqShow(seq.at);
