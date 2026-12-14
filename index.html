@@ -14,7 +14,7 @@
   .pill.ok { background:#dcf5e3; color:var(--ok); }
   .pill.bad { background:#fde4e1; color:var(--bad); }
   nav { display:flex; border-bottom:1px solid var(--line); }
-  nav button { flex:1; padding:8px 4px; border:0; background:none; cursor:pointer; font:inherit; color:var(--mute); border-bottom:2px solid transparent; }
+  nav button { flex:1; white-space:nowrap; padding:8px 1px; border:0; background:none; cursor:pointer; font:inherit; color:var(--mute); border-bottom:2px solid transparent; }
   nav button.on { color:var(--brand); border-bottom-color:var(--brand); font-weight:600; }
   section { display:none; padding:12px; }
   section.on { display:block; }
@@ -57,6 +57,7 @@
   <button data-t="model">模型</button>
   <button data-t="props">屬性</button>
   <button data-t="views">視角</button>
+  <button data-t="bid">標案</button>
 </nav>
 
 <section id="t-project" class="on">
@@ -97,6 +98,23 @@
   <div id="floorNow" class="muted" style="margin-bottom:6px">尚未選擇樓層</div>
   <div id="floors" class="box muted" style="max-height:340px">按「讀取樓層」。樓層以標籤名稱 F01、F02… 辨識。</div>
   <div class="row"><button class="act" id="btnFloorView">把此層存成視角</button></div>
+</section>
+
+<section id="t-bid">
+  <div class="row">
+    <button class="act" id="btnBidFile">匯入需求文件</button>
+    <button class="act" id="btnBidDemo">示範情境</button>
+  </div>
+  <input type="file" id="bidFile" accept=".pdf,.docx,.txt" style="display:none">
+  <div class="muted">PDF／DOCX／TXT，只在瀏覽器讀取。以關鍵字規則比對，結果需人工複核。</div>
+  <div id="bidSum" style="margin:6px 0"></div>
+  <div id="bidMsg" class="muted"></div>
+  <div id="bidList" class="box" style="max-height:420px">尚未匯入。</div>
+  <div class="row">
+    <button class="act" id="btnBidAll">顯示全部</button>
+    <button class="act" id="btnBidOut">複製結果</button>
+  </div>
+  <textarea id="bidText" class="inp" rows="4" style="width:100%;box-sizing:border-box;display:none"></textarea>
 </section>
 
 <section id="t-seq">
@@ -856,5 +874,6 @@ $("btnNewView").onclick = guard(async () => {
 
 main();
 </script>
+<script src="bid.js?v=1"></script>
 </body>
 </html>
