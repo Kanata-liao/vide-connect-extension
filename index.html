@@ -101,20 +101,22 @@
 </section>
 
 <section id="t-bid">
+  <div class="muted">先用你自己的 AI 查公開標書並比對，再把結果表匯入這裡對照模型。</div>
   <div class="row">
-    <button class="act" id="btnBidFile">匯入需求文件</button>
+    <button class="act" id="btnBidPrompt">AI 提示詞</button>
+    <button class="act" id="btnBidFile">匯入結果檔</button>
     <button class="act" id="btnBidDemo">示範情境</button>
   </div>
-  <input type="file" id="bidFile" accept=".pdf,.docx,.txt" style="display:none">
-  <div class="muted">PDF／DOCX／TXT，只在瀏覽器讀取。以關鍵字規則比對，結果需人工複核。</div>
-  <div id="bidSum" style="margin:6px 0"></div>
-  <div id="bidMsg" class="muted"></div>
-  <div id="bidList" class="box" style="max-height:420px">尚未匯入。</div>
+  <input type="file" id="bidFile" accept=".csv,.tsv,.txt,.json,.md" style="display:none">
+  <textarea id="bidIn" class="inp" rows="4" style="width:100%;box-sizing:border-box" placeholder="或把 AI 產出的表格貼在這裡（要有「需求」欄），再按「匯入」"></textarea>
   <div class="row">
+    <button class="act" id="btnBidPaste">匯入</button>
     <button class="act" id="btnBidAll">顯示全部</button>
     <button class="act" id="btnBidOut">複製結果</button>
   </div>
-  <textarea id="bidText" class="inp" rows="4" style="width:100%;box-sizing:border-box;display:none"></textarea>
+  <div id="bidSum" style="margin:6px 0"></div>
+  <div id="bidMsg" class="muted"></div>
+  <div id="bidList" class="box" style="max-height:420px">尚未匯入。</div>
 </section>
 
 <section id="t-seq">
@@ -874,6 +876,6 @@ $("btnNewView").onclick = guard(async () => {
 
 main();
 </script>
-<script src="bid.js?v=1"></script>
+<script src="bid.js?v=2"></script>
 </body>
 </html>

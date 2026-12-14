@@ -1,7 +1,15 @@
-// ---- 標案：匯入需求文件，逐條對照模型圖層與排程 ----
-// 以關鍵字規則判斷，不是 AI。文件只在瀏覽器內讀取，不會上傳。
-const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/";
-const BID_DEMO_FILE = "demo/demo_requirement.pdf";
+// ---- 標案：匯入 AI 整理好的需求表，逐條對照模型圖層與排程 ----
+// 標書的搜尋與判讀在使用者自己的 AI 完成；這裡只接收結果表（手動匯入），模型比對用關鍵字規則。
+const BID_DEMO_FILE = "demo/demo_ai_result.csv";
+const BID_PROMPT = `請閱讀我附上的招標需求文件（或從政府採購公開資訊找到該案的公告與需求說明），逐條列出需求並對照我方能力。
+只輸出一個 CSV 表格，欄位依序為：編號,頁,需求,判定,說明
+規則：
+1. 一個可驗收的要求寫一列，保留原文的構件名稱、數量與日期。
+2. 判定只能填：符合、部分、缺口、待確認。沒有根據就填待確認，不可編造。
+3. 說明寫依據或要追問的事；含逗號的欄位用雙引號包起來。
+4. 附上案名、案號與資料來源網址（寫在表格之後）。
+我方能力如下：
+（在這裡貼上公司能力與實績）`;
 // 示範排程：屋頂故意排到期限之後
 const BID_DEMO_SCHEDULE = [
   ["順序", "工項名稱", "預定開工", "預定完工"],
@@ -34,74 +42,26 @@ const BID_DOC = /保固|保險|計畫書|報告|會議|手冊|教育訓練|圖�
 const BID_STATES = [["缺模型", "#c0392b"], ["進度衝突", "#d35400"], ["未排程", "#8e6b00"], ["人工確認", "#5b6b7f"], ["文件項目", "#5b6b7f"], ["符合進度", "#1e7e34"], ["模型有對應", "#1e7e34"]];
 let bid = { items: [], filter: "", name: "" };
 
-async function bidUnzip(buf) {
-  const v = new DataView(buf);
-  let end = buf.byteLength - 22;
-  while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
-  if (end < 0) throw new Error("不是有效的 DOCX");
-  let at = v.getUint32(end + 16, true);
-  for (let i = 0; i < v.getUint16(end + 10, true); i++) {
-    const method = v.getUint16(at + 10, true), size = v.getUint32(at + 20, true);
-    const nameLen = v.getUint16(at + 28, true), skip = nameLen + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
-    const local = v.getUint32(at + 42, true);
-    if (new TextDecoder().decode(new Uint8Array(buf, at + 46, nameLen)) === "word/document.xml") {
-      const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
-      const blob = new Blob([new Uint8Array(buf, start, size)]);
-      if (method === 0) return blob.text();
-      return new Response(blob.stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
-    }
-    at += 46 + skip;
+// 接受 TenderFit 的 items.json，或 CSV／Excel 儲存格／Markdown 表格（需有「需求」欄）
+function bidParse(text) {
+  text = text.replace(/^\uFEFF/, "").replace(/^```\w*$/gm, "").trim();
+  if (text.startsWith("{")) {
+    const data = JSON.parse(text);
+    return (data.items || []).map(i => ({ page: i.page || "", text: String(i.requirement || ""), ai: i.verdict || "",
+      memo: [i.plan, i.confirm].filter(Boolean).join("；") })).filter(i => i.text);
   }
-  throw new Error("DOCX 裡找不到內文");
-}
-
-// 回傳 [{page, lines}]
-async function bidRead(name, buf) {
-  const ext = name.toLowerCase().split(".").pop();
-  if (ext === "pdf") {
-    const pdfjs = await import(PDFJS + "pdf.min.mjs");
-    pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs";
-    const doc = await pdfjs.getDocument({
-      data: new Uint8Array(buf), isEvalSupported: false,
-      cMapUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/cmaps/", cMapPacked: true
-    }).promise;
-    const pages = [];
-    for (let p = 1; p <= doc.numPages; p++) {
-      const content = await (await doc.getPage(p)).getTextContent();
-      let text = "";
-      content.items.forEach(i => { text += i.str + (i.hasEOL ? "\n" : ""); });
-      pages.push({ page: p, lines: text.split("\n") });
-    }
-    return pages;
-  }
-  if (ext === "docx") {
-    const xml = new DOMParser().parseFromString(await bidUnzip(buf), "application/xml");
-    const lines = [...xml.getElementsByTagName("w:p")].map(p => [...p.getElementsByTagName("w:t")].map(t => t.textContent).join(""));
-    return [{ page: "", lines }];
-  }
-  let text;
-  try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
-  catch (e) { text = new TextDecoder("big5").decode(buf); }
-  return [{ page: "", lines: text.split(/\r?\n/) }];
-}
-
-// 依條號合併斷行，再切成句子，只留有要求語氣的句子
-function bidRequirements(pages) {
-  const START = /^(第.{1,4}條|[一二三四五六七八九十]+、|[（(][一二三四五六七八九十\d]+[）)]|\d{1,2}[.、)）](?!\d)|[•●■])/;
-  const blocks = [];
-  pages.forEach(({ page, lines }) => lines.forEach(raw => {
-    const line = raw.replace(/\s+/g, " ").trim();
-    if (!line || /^第?\s*\d+\s*頁/.test(line)) return;
-    const last = blocks[blocks.length - 1];
-    if (last && !START.test(line) && !/[。：:；]$/.test(last.text)) last.text += line;
-    else blocks.push({ page, text: line });
-  }));
-  const out = [];
-  blocks.forEach(b => b.text.replace(START, "").split(/[。；]/).forEach(s => {
-    const text = s.trim();
-    if (text.length > 6 && /應|須|不得|需|至少|以前|完成|包含/.test(text)) out.push({ page: b.page, text });
-  }));
-  return out;
+  const lines = text.split("\n").map(l => l.trim());
+  const md = lines.filter(l => l.startsWith("|"));
+  const rows = md.length > 1
+    ? md.filter(l => !/^[|\s:-]+$/.test(l)).map(l => l.replace(/^\||\|$/g, "").split("|").map(c => c.trim()))
+    : schParse(text);
+  const at = rows.findIndex(r => r.some(c => c.trim() === "需求"));
+  if (at < 0) throw new Error("找不到「需求」欄標題");
+  const headRow = rows[at].map(c => c.trim()), col = k => headRow.indexOf(k);
+  return rows.slice(at + 1).filter(r => r.length === headRow.length || r.length > col("需求") + 1).map(r => {
+    const get = k => col(k) < 0 ? "" : String(r[col(k)] || "").trim();
+    return { page: get("頁"), text: get("需求"), ai: get("判定"), memo: get("說明") };
+  }).filter(i => i.text);
 }
 
 function bidLayers(label, layerRe) {
@@ -141,7 +101,7 @@ function bidRender() {
   const color = Object.fromEntries(BID_STATES);
   $("bidList").innerHTML = bid.items.map((it, i) => ({ it, i })).filter(x => !bid.filter || x.it.state === bid.filter).map(({ it, i }) =>
     `<div data-i="${i}" style="padding:5px 2px;border-bottom:1px solid var(--line);${it.layers.length ? "cursor:pointer" : ""}">
-      <span style="color:${color[it.state]};font-weight:600">${it.state}</span> <span class="muted">R${String(i + 1).padStart(2, "0")}${it.page ? ` · 第 ${it.page} 頁` : ""}</span><br>${esc(it.text)}<br><span class="muted">${esc(it.note)}</span></div>`).join("") || "尚未匯入。";
+      <span style="color:${color[it.state]};font-weight:600">${it.state}</span> <span class="muted">R${String(i + 1).padStart(2, "0")}${it.page ? ` · 第 ${it.page} 頁` : ""}</span><br>${esc(it.text)}<br><span class="muted">模型：${esc(it.note)}</span>${it.ai ? `<br><span class="muted">AI 判定：${esc(it.ai)}${it.memo ? "｜" + esc(it.memo) : ""}</span>` : ""}</div>`).join("") || "尚未匯入。";
   $("bidList").querySelectorAll("[data-i]").forEach(d => d.onclick = guard(async () => {
     const it = bid.items[+d.dataset.i];
     if (!it.layers.length) return;
@@ -151,27 +111,41 @@ function bidRender() {
   }));
 }
 
-async function bidAnalyze(name, buf) {
+async function bidAnalyze(name, text) {
   $("bidMsg").textContent = "讀取中…";
   await seqLoad();
   if (!seq.layers.length) { $("bidMsg").textContent = "請先載入模型。"; return; }
-  const reqs = bidRequirements(await bidRead(name, buf));
+  const reqs = bidParse(text);
   bid = { name, filter: "", items: reqs.map(r => Object.assign({}, r, bidJudge(r))) };
   bidRender();
-  $("bidMsg").textContent = reqs.length ? "點一條需求，模型會只顯示對應構件。" : "讀不到需求條文（掃描影像的 PDF 沒有文字層）。";
+  $("bidMsg").textContent = reqs.length ? "點一條需求，模型會只顯示對應構件。" : "表格裡沒有需求列。";
 }
 
 $("btnBidFile").onclick = () => { $("bidFile").value = ""; $("bidFile").click(); };
 $("bidFile").onchange = guard(async () => {
   const f = $("bidFile").files[0];
-  if (f) await bidAnalyze(f.name, await f.arrayBuffer());
+  if (!f) return;
+  const buf = await f.arrayBuffer();
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+  catch (e) { text = new TextDecoder("big5").decode(buf); }
+  await bidAnalyze(f.name, text);
 });
+$("btnBidPaste").onclick = guard(async () => {
+  try { await bidAnalyze("貼上的表格", $("bidIn").value); }
+  catch (e) { $("bidMsg").textContent = e.message; }
+});
+$("btnBidPrompt").onclick = () => {
+  $("bidIn").value = BID_PROMPT;
+  $("bidIn").select();
+  $("bidMsg").textContent = "提示詞已選取，按 Ctrl+C 後貼到你的 AI，並附上標書。";
+};
 $("btnBidDemo").onclick = guard(async () => {
   const res = await fetch(BID_DEMO_FILE);
-  if (!res.ok) throw new Error("讀不到示範文件");
+  if (!res.ok) throw new Error("讀不到示範資料");
   await seqLoad();
   if (!Object.keys(schSaved()).length) await schApply(BID_DEMO_SCHEDULE);
-  await bidAnalyze("示範需求說明書.pdf", await res.arrayBuffer());
+  await bidAnalyze("示範（虛構案例）", await res.text());
 });
 $("btnBidAll").onclick = guard(async () => {
   if (!seq.layers.length) await seqLoad();
@@ -179,9 +153,9 @@ $("btnBidAll").onclick = guard(async () => {
   $("bidMsg").textContent = "已顯示全部圖層。";
 });
 $("btnBidOut").onclick = () => {
-  const rows = [["編號", "頁", "判定", "需求", "說明"]].concat(bid.items.map((it, i) => [`R${String(i + 1).padStart(2, "0")}`, it.page, it.state, it.text, it.note]));
-  $("bidText").style.display = "";
-  $("bidText").value = rows.map(r => r.map(schSafe).join("\t")).join("\n");
-  $("bidText").select();
-  $("bidMsg").textContent = "已選取結果，按 Ctrl+C 後貼到 Excel。";
+  const rows = [["編號", "頁", "需求", "判定", "說明", "模型比對", "比對說明"]]
+    .concat(bid.items.map((it, i) => [`R${String(i + 1).padStart(2, "0")}`, it.page, it.text, it.ai, it.memo, it.state, it.note]));
+  $("bidIn").value = rows.map(r => r.map(schSafe).join("\t")).join("\n");
+  $("bidIn").select();
+  $("bidMsg").textContent = "結果已選取，按 Ctrl+C 後貼到 Excel。";
 };
