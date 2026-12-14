@@ -38,7 +38,7 @@ const BID_ELEMENTS = [
   ["空調", /空調|通風/, /hvac|duct|空調/i],
   ["無障礙與電梯", /無障礙|電梯|昇降|坡道/, /elevator|lift|ramp|無障礙|電梯|坡道/i]
 ];
-const BID_DOC = /保固|保險|計畫書|報告|會議|手冊|教育訓練|圖說|資安|價金|預算|投標|資格/;
+const BID_DOC = /保固|保險|計畫書|報告|會議|手冊|教育訓練|資安|價金|預算|投標|資格/;
 const BID_STATES = [["缺模型", "#c0392b"], ["進度衝突", "#d35400"], ["未排程", "#8e6b00"], ["人工確認", "#5b6b7f"], ["文件項目", "#5b6b7f"], ["符合進度", "#1e7e34"], ["模型有對應", "#1e7e34"]];
 let bid = { items: [], filter: "", name: "" };
 
@@ -65,8 +65,13 @@ function bidParse(text) {
 }
 
 function bidLayers(label, layerRe) {
+  // 街道圖層（例如 S_Fire Hydrants）是周邊環境，不算建築本體的設備
+  const site = n => /^s_|street/i.test(n);
+  if (layerRe) return seq.layers.filter(x => layerRe.test(x.name) && !site(x.name)).map(x => x.name);
+  const mapped = seq.layers.filter(x => seq.map[x.name] === label);
   const phase = SEQ_PHASES.find(p => p[0] === label);
-  return seq.layers.filter(x => seq.map[x.name] === label || (layerRe ? layerRe.test(x.name) : phase && phase[1].test(x.name))).map(x => x.name);
+  const list = mapped.length || !phase ? mapped : seq.layers.filter(x => phase[1].test(x.name) && !site(x.name));
+  return list.map(x => x.name);
 }
 
 function bidJudge(req) {
