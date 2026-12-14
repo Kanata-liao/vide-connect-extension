@@ -101,6 +101,7 @@
   <div class="row">
     <button class="act" id="btnSeqLoad">讀取圖層</button>
     <button class="act" id="btnSeqAll">顯示全部</button>
+    <button class="act" id="btnSeqFocus">對準建築</button>
   </div>
   <div class="row">
     <button class="act" id="btnSeqPrev">◀ 上一步</button>
@@ -569,6 +570,19 @@ async function seqShow(k) {
   $("seqNow").textContent = `第 ${seq.at} / ${seq.steps.length} 步：${seq.steps[seq.at - 1]}`;
   seqRender();
 }
+// 只顯示建築圖層，把鏡頭對到這些物件上，再回到目前步驟
+async function seqFocus() {
+  if (!seq.layers.length) await seqLoad();
+  await seqApply(x => { const g = seq.map[x.name]; return g !== "env" && g !== "hide" && g !== "always" && g !== "基地與街道"; });
+  await new Promise(r => setTimeout(r, 600));
+  const found = await API.viewer.getObjects({}, { visible: true });
+  const ids = (found || []).map(m => ({ modelId: m.modelId, objectRuntimeIds: (m.objects || []).map(o => o.id) })).filter(m => m.objectRuntimeIds.length);
+  const count = ids.reduce((n, m) => n + m.objectRuntimeIds.length, 0);
+  log("對準建築：", count, "個物件");
+  if (count) await API.viewer.setCamera({ modelObjectIds: ids }, { animationTime: 800 });
+  await new Promise(r => setTimeout(r, 900));
+  if ($("seqNow").textContent.startsWith("第")) await seqShow(seq.at); else await seqApply(() => true);
+}
 function seqStop() {
   seq.run++; clearTimeout(seq.timer); seq.timer = null;
   $("btnSeqPlay").textContent = "▶ 播放";
@@ -591,6 +605,7 @@ async function seqPlay() {
   seq.timer = setTimeout(tick, 0);
 }
 $("btnSeqLoad").onclick = guard(seqLoad);
+$("btnSeqFocus").onclick = guard(async () => { seqStop(); await seqFocus(); });
 $("btnSeqPlay").onclick = guard(seqPlay);
 $("btnSeqNext").onclick = guard(async () => { seqStop(); await seqShow($("seqNow").textContent.startsWith("第") ? seq.at + 1 : 1); });
 $("btnSeqPrev").onclick = guard(async () => { seqStop(); await seqShow(seq.at - 1); });
