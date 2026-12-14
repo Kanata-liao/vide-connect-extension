@@ -39,6 +39,8 @@
   .tag.hi { background:#fde4e1; color:var(--bad); }
   .tag.st-0 { background:#fff1d6; color:#9a6700; } .tag.st-1 { background:#dbeafe; color:#1d4ed8; } .tag.st-2 { background:#dcf5e3; color:var(--ok); }
   .stbtns a { cursor:pointer; color:var(--brand); }
+  .tag.gr-A { background:#fde4e1; color:var(--bad); } .tag.gr-B { background:#fff1d6; color:#9a6700; } .tag.gr-C { background:#eef0f3; color:var(--mute); }
+  .over { color:var(--bad); font-weight:600; }
   @media (max-width: 360px) { th, td { display:block; width:auto; } th { border:0; padding-bottom:0; } }
 </style>
 </head>
@@ -130,6 +132,13 @@
     <select id="iFloor" class="inp"></select>
     <select id="iPri" class="inp"><option>高</option><option selected>中</option><option>低</option></select>
   </div>
+  <div class="row">
+    <select id="iGrade" class="inp" style="width:100%"><option value="">分級：之後再定</option><option value="A">A 需設計判斷</option><option value="B" selected>B 現場可處理</option><option value="C">C 僅記錄</option></select>
+  </div>
+  <div class="row">
+    <input id="iOwner" class="inp" placeholder="責任人（選填）" style="flex:1;min-width:6em">
+    <input id="iDue" type="date" class="inp" title="期限（選填）">
+  </div>
   <input id="iTitle" class="inp" style="width:100%;margin-bottom:6px" placeholder="② 問題標題（例：天花板漏水）">
   <textarea id="iNote" class="inp" style="width:100%;margin-bottom:6px" rows="2" placeholder="說明（選填）"></textarea>
   <label class="muted" style="display:block;margin-bottom:6px"><input type="checkbox" id="iTodo" checked> 同步建立 Connect 待辦（需先授權，見「專案」分頁）</label>
@@ -138,9 +147,12 @@
   <div class="row">
     <select id="fFloor" class="inp"><option value="">全部樓層</option></select>
     <select id="fStatus" class="inp"><option value="">全部狀態</option><option>未處理</option><option>處理中</option><option>已結案</option></select>
-    <input id="fSearch" class="inp" placeholder="搜尋標題／說明" style="flex:1;min-width:6em">
+    <select id="fGrade" class="inp"><option value="">全部分級</option><option value="A">A 需設計判斷</option><option value="B">B 現場可處理</option><option value="C">C 僅記錄</option><option value="-">未分級</option></select>
+    <label class="chk"><input type="checkbox" id="fOver"> 只看逾期</label>
+    <input id="fSearch" class="inp" placeholder="搜尋標題／說明／責任人" style="flex:1;min-width:6em">
     <button class="act" id="btnIssueList">重新整理</button>
   </div>
+  <div id="issueSum" class="muted" style="margin-bottom:6px"></div>
   <div id="issues" class="box muted" style="max-height:300px">按「重新整理」。</div>
 </section>
 
@@ -376,13 +388,22 @@ $("btnFloorView").onclick = guard(async () => {
 // ---- 問題標示（以專案視角 + 文字標註實作）----
 // 命名規則：[問題][F12][高] 標題；說明放在視角 description。
 let lastPick = null;
-const ISSUE_RE = /^\[問題\]\[F(\d+)\]\[(.)\](?:\[(未處理|處理中|已結案)\])?\s*(.*)$/;
+const ISSUE_RE = /^\[問題\]\[F(\d+)\]\[(.)\](?:\[(未處理|處理中|已結案)\])?(?:\[([ABC])\])?\s*(.*)$/;
 const STATUSES = ["未處理", "處理中", "已結案"];
-const issueName = (floor, pri, status, title) => `[問題][F${String(floor).padStart(2, "0")}][${pri}][${status}] ${title}`;
-const fl2 = n => "F" + String(n).padStart(2, "0");
+// 分級 A／B／C 寫在視角名稱；責任人、期限、待辦 ID 寫在視角說明
+const GRADES = { A: "需設計判斷", B: "現場可處理", C: "僅記錄" };
+const issueName = (floor, pri, status, grade, title) => `[問題][F${String(floor).padStart(2, "0")}][${pri}][${status}]${grade ? `[${grade}]` : ""} ${title}`;
+const fl2 = n => +n ? "F" + String(n).padStart(2, "0") : "全區";
+const OWNER_RE = /⟦責任人:([^⟧]*)⟧/, DUE_RE = /⟦期限:(\d{4}-\d{2}-\d{2})⟧/;
+const buildDesc = (note, owner, due, todo) => [note || "", owner ? `⟦責任人:${owner.replace(/[⟦⟧]/g, "")}⟧` : "", due ? `⟦期限:${due}⟧` : "", todo ? `⟦todo:${todo}⟧` : ""].filter(Boolean).join(" ");
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const saveIssue = (i, c = {}) => {
+  const x = Object.assign({}, i, c);
+  return API.view.updateView({ id: i.v.id, name: issueName(x.floor, x.pri, x.status, x.grade, x.title), description: buildDesc(x.note, x.owner, x.due, x.todo) || " " });
+};
 function fillFloorSelects() {
   const ns = floorData.map(f => f.n);
-  $("iFloor").innerHTML = ns.map(n => `<option value="${n}">${fl2(n)}</option>`).join("") || '<option value="0">（未讀取樓層）</option>';
+  $("iFloor").innerHTML = ns.map(n => `<option value="${n}">${fl2(n)}</option>`).join("") || '<option value="0">全區（無樓層標籤）</option>';
   const keep = $("fFloor").value;
   $("fFloor").innerHTML = '<option value="">全部樓層</option>' + ns.map(n => `<option value="${n}">${fl2(n)}</option>`).join("");
   $("fFloor").value = keep;
@@ -403,36 +424,57 @@ onEvent = function (event, args) {
 async function listIssues() {
   const views = await API.view.getViews();
   const q = $("fSearch").value.trim().toLowerCase(), ff = $("fFloor").value;
-  const fs = $("fStatus").value;
-  // Connect 在說明為空時會把名稱填進說明欄，這裡視為「無說明」
-  views.forEach(v => {
+  const fs = $("fStatus").value, fg = $("fGrade").value, fo = $("fOver").checked, now = today();
+  const all = views.map(v => {
+    const m = ISSUE_RE.exec(v.name || "");
+    if (!m) return null;
     let d = v.description || "";
-    const tm = TODO_RE.exec(d); v._todo = tm ? tm[1] : null;
-    d = d.replace(TODO_RE, "").trim();
-    v.description = d.startsWith("[問題]") ? "" : d;
-  });
-  const items = views.map(v => { const m = ISSUE_RE.exec(v.name || ""); return m ? { v, todo: v._todo, floor: +m[1], pri: m[2], status: m[3] || "未處理", title: m[4] } : null; })
-    .filter(Boolean)
+    const pick = re => { const hit = re.exec(d); d = d.replace(re, ""); return hit ? hit[1] : ""; };
+    const todo = pick(TODO_RE) || null, owner = pick(OWNER_RE), due = pick(DUE_RE);
+    d = d.trim();
+    // Connect 在說明為空時會把名稱填進說明欄，這裡視為「無說明」
+    const i = { v, todo, owner, due, note: d.startsWith("[問題]") ? "" : d, floor: +m[1], pri: m[2], status: m[3] || "未處理", grade: m[4] || "", title: m[5] };
+    i.over = !!due && due < now && i.status !== "已結案";
+    return i;
+  }).filter(Boolean);
+  const open = all.filter(i => i.status !== "已結案");
+  $("issueSum").innerHTML = all.length
+    ? `未結案 ${open.length} 筆：A ${open.filter(i => i.grade === "A").length}　B ${open.filter(i => i.grade === "B").length}　C ${open.filter(i => i.grade === "C").length}　未分級 ${open.filter(i => !i.grade).length}　<span class="${open.some(i => i.over) ? "over" : ""}">逾期 ${open.filter(i => i.over).length}</span>`
+    : "";
+  const items = all
     .filter(i => !ff || i.floor === +ff)
     .filter(i => !fs || i.status === fs)
-    .filter(i => !q || (i.title + " " + (i.v.description || "")).toLowerCase().includes(q))
-    .sort((a, b) => b.floor - a.floor);
+    .filter(i => !fg || (fg === "-" ? !i.grade : i.grade === fg))
+    .filter(i => !fo || i.over)
+    .filter(i => !q || (i.title + " " + i.note + " " + i.owner).toLowerCase().includes(q))
+    .sort((a, b) => (b.over - a.over) || (a.grade || "Z").localeCompare(b.grade || "Z") || b.floor - a.floor);
   const box = $("issues"); box.innerHTML = items.length ? "" : "沒有符合的問題";
   items.forEach(i => {
     const d = document.createElement("div"); d.className = "issue";
-    d.innerHTML = `<span class="tag ${i.pri === "高" ? "hi" : ""}">${esc(i.pri)}</span><span class="tag">${fl2(i.floor)}</span><span class="tag st st-${STATUSES.indexOf(i.status)}">${esc(i.status)}</span>${i.todo ? '<span class="tag" title="已同步為 Connect 待辦">待辦</span>' : ""}<a>${esc(i.title)}</a>` +
-      (i.v.description ? `<div class="muted">${esc(i.v.description)}</div>` : "") +
-      `<div class="stbtns muted">狀態：` + STATUSES.filter(s => s !== i.status).map(s => `<a data-s="${s}" style="font-weight:400">${s}</a>`).join(" ｜ ") +
-      ` 　<a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>`;
-    d.querySelectorAll("a[data-s]").forEach(a => a.onclick = guard(async () => {
-      await API.view.updateView({ id: i.v.id, name: issueName(i.floor, i.pri, a.dataset.s, i.title), description: ((i.v.description || "") + (i.todo ? ` ⟦todo:${i.todo}⟧` : "")).trim() || " " });
-      if (i.todo) { try { await tc("PUT", `/todos/${i.todo}`, { status: TODO_ST[a.dataset.s] }); log("待辦狀態已同步"); } catch (e) { log("待辦同步失敗：", String(e)); } }
-      log("狀態更新：", i.title, "→", a.dataset.s); await listIssues();
+    d.innerHTML = `<span class="tag gr-${i.grade}" title="${esc(GRADES[i.grade] || "")}">${i.grade ? i.grade + " " + GRADES[i.grade] : "未分級"}</span><span class="tag ${i.pri === "高" ? "hi" : ""}">${esc(i.pri)}</span><span class="tag">${fl2(i.floor)}</span><span class="tag st st-${STATUSES.indexOf(i.status)}">${esc(i.status)}</span>${i.todo ? '<span class="tag" title="已同步為 Connect 待辦">待辦</span>' : ""}<a data-go="1">${esc(i.title)}</a>` +
+      (i.note ? `<div class="muted">${esc(i.note)}</div>` : "") +
+      `<div class="muted">責任人：${esc(i.owner || "未指派")}　期限：<span class="${i.over ? "over" : ""}">${esc(i.due || "未定")}${i.over ? "（逾期）" : ""}</span></div>` +
+      `<div class="stbtns muted">狀態：` + STATUSES.filter(x => x !== i.status).map(x => `<a data-s="${x}" style="font-weight:400">${x}</a>`).join(" ｜ ") +
+      `　分級：` + Object.keys(GRADES).filter(g => g !== i.grade).map(g => `<a data-g="${g}" style="font-weight:400" title="${GRADES[g]}">${g}</a>`).join(" ｜ ") +
+      `　<a data-e="1" style="font-weight:400">指派</a>　<a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>` +
+      `<div class="row" data-form="1" style="display:none;margin:4px 0 0"><input class="inp" data-owner placeholder="責任人" style="flex:1;min-width:6em" value="${esc(i.owner)}"><input type="date" class="inp" data-due value="${esc(i.due)}"><button class="act" data-save>儲存</button></div>`;
+    d.querySelectorAll("a[data-s]").forEach(el => el.onclick = guard(async () => {
+      await saveIssue(i, { status: el.dataset.s });
+      if (i.todo) { try { await tc("PUT", `/todos/${i.todo}`, { status: TODO_ST[el.dataset.s] }); log("待辦狀態已同步"); } catch (e) { log("待辦同步失敗：", String(e)); } }
+      log("狀態更新：", i.title, "→", el.dataset.s); await listIssues();
     }));
-    d.querySelector("a").onclick = guard(async () => {
+    d.querySelectorAll("a[data-g]").forEach(el => el.onclick = guard(async () => {
+      await saveIssue(i, { grade: el.dataset.g }); log("分級更新：", i.title, "→", el.dataset.g); await listIssues();
+    }));
+    const form = d.querySelector("[data-form]");
+    d.querySelector("a[data-e]").onclick = () => { form.style.display = form.style.display === "none" ? "flex" : "none"; };
+    d.querySelector("[data-save]").onclick = guard(async () => {
+      await saveIssue(i, { owner: form.querySelector("[data-owner]").value.trim(), due: form.querySelector("[data-due]").value });
+      log("指派更新：", i.title); await listIssues();
+    });
+    d.querySelector("a[data-go]").onclick = guard(async () => {
       // 視角只存相機與標註，不含圖層顯示，所以先套用該樓層，再還原視角
-      if (!floorData.length) await loadFloors();
-      await gotoFloor(i.floor);
+      if (i.floor) { if (!floorData.length) await loadFloors(); await gotoFloor(i.floor); }
       await API.view.selectView(i.v.id);
       log("跳到問題：", i.title);
     });
@@ -448,12 +490,15 @@ async function listIssues() {
 $("btnIssueList").onclick = guard(async () => { if (!floorData.length) await loadFloors(); await listIssues(); });
 $("fFloor").onchange = guard(listIssues);
 $("fStatus").onchange = guard(listIssues);
+$("fGrade").onchange = guard(listIssues);
+$("fOver").onchange = guard(listIssues);
 $("fSearch").oninput = guard(listIssues);
 $("btnIssueAdd").onclick = guard(async () => {
   const title = $("iTitle").value.trim();
   if (!title) return log("請輸入問題標題");
   if (!floorData.length) await loadFloors();
   const floor = +$("iFloor").value;
+  const grade = $("iGrade").value, owner = $("iOwner").value.trim(), due = $("iDue").value;
   if (lastPick) {
     const s = { positionX: lastPick.x, positionY: lastPick.y, positionZ: lastPick.z, modelId: lastPick.modelId, objectId: lastPick.objectId };
     const e = { positionX: lastPick.x, positionY: lastPick.y, positionZ: lastPick.z + 1500 };
@@ -466,11 +511,11 @@ $("btnIssueAdd").onclick = guard(async () => {
       if (!curProject) curProject = await API.project.getProject();
       const pos = lastPick ? `（位置 x ${(lastPick.x / 1000).toFixed(1)}, y ${(lastPick.y / 1000).toFixed(1)}, z ${(lastPick.z / 1000).toFixed(1)} m）` : "";
       const t = await tc("POST", "/todos", { projectId: curProject.id, label: `[${fl2(floor)}] ${title}`,
-        description: `${note}\n樓層：${fl2(floor)} ${pos}\n（由 VIDE Connect Extension 建立）`.trim(), priority: TODO_PRI[$("iPri").value] });
+        description: `${note}\n分級：${grade ? grade + " " + GRADES[grade] : "未分級"}　責任人：${owner || "未指派"}　期限：${due || "未定"}\n樓層：${fl2(floor)} ${pos}\n（由 VIDE Connect Extension 建立）`.trim(), priority: TODO_PRI[$("iPri").value] });
       todoId = t.id; log("已建立待辦：", todoId);
     } catch (e) { log("待辦建立失敗（問題仍會建立）：", String(e)); }
   }
-  await API.view.createView({ name: issueName(floor, $("iPri").value, "未處理", title), description: (note + (todoId ? ` ⟦todo:${todoId}⟧` : "")).trim() });
+  await API.view.createView({ name: issueName(floor, $("iPri").value, "未處理", grade, title), description: buildDesc(note, owner, due, todoId) });
   $("iTitle").value = ""; $("iNote").value = "";
   log("已建立問題：", fl2(floor), title);
   await listIssues();
