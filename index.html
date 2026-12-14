@@ -516,7 +516,7 @@ $("btnIssueAdd").onclick = guard(async () => {
     } catch (e) { log("待辦建立失敗（問題仍會建立）：", String(e)); }
   }
   await API.view.createView({ name: issueName(floor, $("iPri").value, "未處理", grade, title), description: buildDesc(note, owner, due, todoId) });
-  $("iTitle").value = ""; $("iNote").value = "";
+  $("iTitle").value = ""; $("iNote").value = ""; $("iOwner").value = ""; $("iDue").value = "";
   log("已建立問題：", fl2(floor), title);
   await listIssues();
 });
