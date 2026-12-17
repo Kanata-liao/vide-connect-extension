@@ -1,0 +1,1378 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VIDE Connect Extension</title>
+<style>
+  :root { --brand:#0063a3; --ink:#1b1f24; --mute:#5b6470; --line:#dfe3e8; --bg:#f6f8fa; --ok:#1a7f37; --bad:#b42318; }
+  * { box-sizing: border-box; }
+  body { font: 13px/1.5 "Segoe UI","Microsoft JhengHei",sans-serif; margin: 0; color: var(--ink); background: #fff; }
+  header { display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line); }
+  header b { font-size:15px; }
+  .pill { margin-left:auto; padding:2px 10px; border-radius:99px; background:#eef0f3; color:var(--mute); font-size:12px; }
+  .pill.ok { background:#dcf5e3; color:var(--ok); }
+  .pill.bad { background:#fde4e1; color:var(--bad); }
+  nav { display:flex; border-bottom:1px solid var(--line); }
+  nav button { flex:1; white-space:nowrap; padding:8px 1px; border:0; background:none; cursor:pointer; font:inherit; color:var(--mute); border-bottom:2px solid transparent; }
+  nav button.on { color:var(--brand); border-bottom-color:var(--brand); font-weight:600; }
+  section { display:none; padding:12px; }
+  section.on { display:block; }
+  dl { display:grid; grid-template-columns: 6.5em 1fr; gap:4px 10px; margin:0 0 12px; }
+  dt { color:var(--mute); } dd { margin:0; word-break:break-all; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+  button.act { padding:6px 10px; border:1px solid var(--brand); background:#fff; color:var(--brand); border-radius:6px; cursor:pointer; font:inherit; }
+  button.act:hover { background:var(--brand); color:#fff; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; word-break:break-all; }
+  th { color:var(--mute); font-weight:500; width:38%; }
+  .box { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px; max-height:260px; overflow:auto; margin-bottom:10px; }
+  .muted { color:var(--mute); }
+  h3 { font-size:13px; margin:12px 0 6px; }
+  img.snap { max-width:100%; border:1px solid var(--line); border-radius:6px; }
+  #log { font:11px/1.4 Consolas,monospace; white-space:pre-wrap; max-height:140px; overflow:auto; background:var(--bg); padding:6px; border-radius:6px; }
+  label.chk { display:flex; gap:6px; padding:2px 0; }
+  .inp { padding:5px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .issue { padding:6px 0; border-bottom:1px solid var(--line); }
+  .issue a { color:var(--brand); font-weight:600; cursor:pointer; text-decoration:none; }
+  .tag { display:inline-block; padding:0 6px; border-radius:4px; background:#eef0f3; font-size:11px; margin-right:4px; }
+  .tag.hi { background:#fde4e1; color:var(--bad); }
+  .tag.st-0 { background:#fff1d6; color:#9a6700; } .tag.st-1 { background:#dbeafe; color:#1d4ed8; } .tag.st-2 { background:#ede4fb; color:#6d28d9; } .tag.st-3 { background:#dcf5e3; color:var(--ok); }
+  .stbtns a { cursor:pointer; color:var(--brand); }
+  .tag.gr-A { background:#fde4e1; color:var(--bad); } .tag.gr-B { background:#fff1d6; color:#9a6700; } .tag.gr-C { background:#eef0f3; color:var(--mute); }
+  .over { color:var(--bad); font-weight:600; }
+  @media (max-width: 360px) { th, td { display:block; width:auto; } th { border:0; padding-bottom:0; } }
+</style>
+</head>
+<body>
+<header>
+  <b>VIDE Connect Extension</b>
+  <span id="status" class="pill">連線中…</span>
+</header>
+<nav id="tabs">
+  <button data-t="project" class="on">專案</button>
+  <button data-t="floors">樓層</button>
+  <button data-t="seq">工序</button>
+  <button data-t="issues">問題</button>
+  <button data-t="insp">巡檢</button>
+  <button data-t="sheets">圖紙</button>
+  <button data-t="model">模型</button>
+  <button data-t="props">屬性</button>
+  <button data-t="views">視角</button>
+  <button data-t="bid">標案</button>
+</nav>
+
+<section id="t-project" class="on">
+  <dl>
+    <dt>宿主</dt><dd id="host">-</dd>
+    <dt>專案名稱</dt><dd id="pname">-</dd>
+    <dt>專案 ID</dt><dd id="pid">-</dd>
+    <dt>區域</dt><dd id="pregion">-</dd>
+    <dt>成員數</dt><dd id="pmembers">-</dd>
+    <dt>介面語言</dt><dd id="plang">-</dd>
+    <dt>Token</dt><dd id="perm">未要求</dd>
+    <dt>檢視器事件</dt><dd><span id="evcount">0</span> 筆（相機、模型狀態變化）</dd>
+  </dl>
+  <div class="row">
+    <button class="act" id="btnProject">重新讀取專案</button>
+    <button class="act" id="btnToken">要求 Access Token</button>
+    <button id="btnTodoProbe">測試待辦 API</button>
+    <button class="act" id="btnMenu">設定左側選單</button>
+  </div>
+  <h3>事件記錄</h3>
+  <div id="log"></div>
+</section>
+
+<section id="t-floors">
+  <div class="row">
+    <button class="act" id="btnFloors">讀取樓層</button>
+    <button class="act" id="btnFloorAll">顯示全部</button>
+  </div>
+  <div class="row">
+    <label class="chk"><input type="radio" name="fmode" value="only" checked> 只看此層</label>
+    <label class="chk"><input type="radio" name="fmode" value="upto"> 此層以下（剖開看）</label>
+  </div>
+  <div class="row">
+    <label class="chk"><input type="checkbox" id="fTop" checked> 自動切俯視</label>
+    <input id="fJump" type="number" min="1" placeholder="樓層號" style="width:5.5em;padding:5px;border:1px solid var(--line);border-radius:6px">
+    <button class="act" id="btnJump">前往</button>
+  </div>
+  <div id="floorNow" class="muted" style="margin-bottom:6px">尚未選擇樓層</div>
+  <div id="floors" class="box muted" style="max-height:340px">按「讀取樓層」。樓層以標籤名稱 F01、F02… 辨識。</div>
+  <div class="row"><button class="act" id="btnFloorView">把此層存成視角</button></div>
+</section>
+
+<section id="t-bid">
+  <div class="muted">先用你自己的 AI 查公開標書並比對，再把結果表匯入這裡對照模型。</div>
+  <div class="row">
+    <button class="act" id="btnBidPrompt">AI 提示詞</button>
+    <button class="act" id="btnBidFile">匯入結果檔</button>
+    <button class="act" id="btnBidDemo">示範情境</button>
+  </div>
+  <input type="file" id="bidFile" accept=".csv,.tsv,.txt,.json,.md" style="display:none">
+  <textarea id="bidIn" class="inp" rows="4" style="width:100%;box-sizing:border-box" placeholder="或把 AI 產出的表格貼在這裡（要有「需求」欄），再按「匯入」"></textarea>
+  <div class="row">
+    <button class="act" id="btnBidPaste">匯入</button>
+    <button class="act" id="btnBidAll">顯示全部</button>
+    <button class="act" id="btnBidOut">複製結果</button>
+  </div>
+  <div id="bidSum" style="margin:6px 0"></div>
+  <div id="bidMsg" class="muted"></div>
+  <div id="bidList" class="box" style="max-height:420px">尚未匯入。</div>
+</section>
+
+<section id="t-seq">
+  <div class="row">
+    <button class="act" id="btnSeqLoad">讀取圖層</button>
+    <button class="act" id="btnSeqAll">顯示全部</button>
+    <button class="act" id="btnSeqCam" title="先把畫面調到要示範的角度再按；播放時會自動回到這裡">記住鏡頭</button>
+    <button class="act" id="btnSeqGoCam">回到鏡頭</button>
+  </div>
+  <div class="row">
+    <button class="act" id="btnSeqPrev">◀ 上一步</button>
+    <button class="act" id="btnSeqPlay">▶ 播放</button>
+    <button class="act" id="btnSeqNext">下一步 ▶</button>
+  </div>
+  <input type="range" id="seqRange" min="1" max="1" value="1" style="width:100%">
+  <div id="seqNow" style="margin:4px 0 8px;font-weight:600">按「讀取圖層」開始</div>
+  <div class="row">
+    <label class="chk"><input type="checkbox" id="seqOnly"> 只看本工序</label>
+    <label class="chk"><input type="checkbox" id="seqEnv"> 顯示周邊與未分類</label>
+    <label class="chk">每步 <select id="seqSpeed" class="inp" style="padding:1px"><option value="1000">1 秒</option><option value="2000" selected>2 秒</option><option value="4000">4 秒</option></select></label>
+  </div>
+  <div id="seqSteps" class="box muted" style="max-height:220px">尚未讀取。</div>
+  <details><summary class="muted">WBS 排程（匯出／匯入）</summary>
+    <div class="row" style="margin-top:6px">
+      <button class="act" id="btnSchExport">匯出 CSV</button>
+      <button class="act" id="btnSchImport">匯入 CSV 檔</button>
+      <button class="act" id="btnSchClear">清除排程</button>
+    </div>
+    <input type="file" id="schFile" accept=".csv,.tsv,.txt" style="display:none">
+    <textarea id="schText" class="inp" rows="4" style="width:100%;box-sizing:border-box" placeholder="也可把 Excel 的儲存格（含標題列）貼在這裡，再按「套用」"></textarea>
+    <div class="row"><button class="act" id="btnSchApply">套用貼上的內容</button></div>
+    <div id="schMsg" class="muted" style="white-space:pre-line"></div>
+  </details>
+  <details id="actBox"><summary class="muted">計畫對實際（進度回報）</summary>
+    <div class="row" style="margin-top:6px;align-items:center">
+      <label class="chk">統計日期 <input type="date" id="actDate" class="inp"></label>
+      <button class="act" id="btnActToday">改成今天</button>
+    </div>
+    <div id="actSum" style="font-weight:600;margin:0 0 6px"></div>
+    <div id="actList" class="box" style="max-height:340px">先匯入 WBS 排程並按「讀取圖層」。</div>
+    <div class="row">
+      <button class="act" id="btnActPlan" title="只顯示計畫上到統計日期應已開工的工序">3D：計畫進度</button>
+      <button class="act" id="btnActReal" title="只顯示實際已開工的工序">3D：實際進度</button>
+      <button class="act" id="btnActLate" title="只顯示落後的工序（加上一直顯示的圖層）">3D：只看落後</button>
+    </div>
+    <div class="row">
+      <button class="act" id="btnActCsv">匯出比較 CSV</button>
+      <button class="act" id="btnActClear">清除實際進度</button>
+    </div>
+    <div id="actMsg" class="muted" style="white-space:pre-line"></div>
+  </details>
+  <details><summary class="muted">圖層分組（可調整，會記在這台電腦）</summary>
+    <div id="seqMap" class="box" style="max-height:260px;margin-top:6px"></div>
+    <button class="act" id="btnSeqReset">還原預設分組</button>
+  </details>
+</section>
+
+<section id="t-issues">
+  <h3 style="margin-top:0">新增問題</h3>
+  <div id="pickInfo" class="muted" style="margin-bottom:6px">① 先在 3D 檢視器點一下問題位置。</div>
+  <div class="row">
+    <select id="iFloor" class="inp"><option value="0">全區（未讀取樓層）</option></select>
+    <select id="iPri" class="inp"><option>高</option><option selected>中</option><option>低</option></select>
+  </div>
+  <div class="row">
+    <select id="iGrade" class="inp" style="width:100%"><option value="">分級：之後再定</option><option value="A">A 需設計判斷</option><option value="B" selected>B 現場可處理</option><option value="C">C 僅記錄</option></select>
+  </div>
+  <div class="row">
+    <select id="iSheet" class="inp sheetSel" style="width:100%"><option value="">圖號：無</option></select>
+  </div>
+  <div class="row">
+    <input id="iOwner" class="inp" placeholder="責任人（選填）" style="flex:1;min-width:6em">
+    <input id="iDue" type="date" class="inp" title="期限（選填）">
+  </div>
+  <input id="iTitle" class="inp" style="width:100%;margin-bottom:6px" placeholder="② 問題標題（例：天花板漏水）">
+  <textarea id="iNote" class="inp" style="width:100%;margin-bottom:6px" rows="2" placeholder="說明（選填）"></textarea>
+  <label class="muted" style="display:block;margin-bottom:6px"><input type="checkbox" id="iTodo" checked> 同步建立 Connect 待辦（需先授權，見「專案」分頁）</label>
+  <div class="row"><button class="act" id="btnIssueAdd">③ 建立問題（存成視角並標註）</button></div>
+  <h3>問題清單</h3>
+  <div class="row">
+    <select id="fFloor" class="inp"><option value="">全部樓層</option></select>
+    <select id="fStatus" class="inp"><option value="">全部狀態</option><option>未處理</option><option>處理中</option><option>待複查</option><option>已結案</option></select>
+    <select id="fGrade" class="inp"><option value="">全部分級</option><option value="A">A 需設計判斷</option><option value="B">B 現場可處理</option><option value="C">C 僅記錄</option><option value="-">未分級</option></select>
+    <label class="chk"><input type="checkbox" id="fOver"> 只看逾期</label>
+    <input id="fSearch" class="inp" placeholder="搜尋標題／說明／責任人" style="flex:1;min-width:6em">
+    <button class="act" id="btnIssueList">重新整理</button>
+  </div>
+  <div id="issueSum" class="muted" style="margin-bottom:6px"></div>
+  <div id="issues" class="box muted" style="max-height:300px">按「重新整理」。</div>
+</section>
+
+<section id="t-insp">
+  <h3 style="margin-top:0">巡檢</h3>
+  <div id="inspRun" class="box" style="max-height:none"></div>
+  <div id="inspMsg" class="muted" style="white-space:pre-line;margin-bottom:8px"></div>
+  <details id="inspSetup"><summary class="muted">路線與清單設定</summary>
+    <div class="muted" style="margin:6px 0">先把畫面調到要巡的位置（鏡頭、圖層），再按「新增站點」。站點會記下當時的鏡頭與圖層顯示。</div>
+    <input id="stName" class="inp" style="width:100%;margin-bottom:6px" placeholder="站點名稱（例：F3 東側走廊；含 F3 會對應樓層）">
+    <div class="row">
+      <select id="stSheet" class="inp sheetSel" style="width:100%"><option value="">對應圖號：無</option></select>
+    </div>
+    <div class="row">
+      <select id="stTpl" class="inp"><option value="">套用範本…</option></select>
+    </div>
+    <textarea id="stItems" class="inp" style="width:100%;margin-bottom:6px" rows="5" placeholder="檢查項目，一行一項"></textarea>
+    <label id="stRecapWrap" class="muted" style="display:none;margin-bottom:6px"><input type="checkbox" id="stRecap"> 同時更新畫面（目前的鏡頭與圖層）</label>
+    <div class="row">
+      <button class="act" id="btnStopSave">新增站點</button>
+      <button class="act" id="btnStopCancel" style="display:none">取消編輯</button>
+    </div>
+    <div id="stList" class="box" style="max-height:260px"></div>
+  </details>
+  <details><summary class="muted">巡檢紀錄</summary>
+    <div id="inspRecs" class="box" style="margin-top:6px"></div>
+    <div class="row">
+      <button class="act" id="btnInspExport">匯出紀錄 CSV</button>
+      <button class="act" id="btnInspClear">清除全部紀錄</button>
+    </div>
+    <textarea id="inspText" class="inp" rows="3" style="width:100%;box-sizing:border-box" placeholder="匯出後內容會出現在這裡，可全選貼到 Excel"></textarea>
+  </details>
+</section>
+
+<section id="t-sheets">
+  <h3 style="margin-top:0">圖紙對照</h3>
+  <div class="muted" style="margin-bottom:6px">把圖號和 Connect 的圖檔連結對起來。在 Connect 檔案頁開啟該圖（PDF、DWG 皆可），複製網址列貼到下方。問題與巡檢站點可指定圖號，之後一鍵開圖。</div>
+  <div class="row">
+    <input id="shNo" class="inp" placeholder="圖號（例：A-101）" style="width:8em">
+    <input id="shName" class="inp" placeholder="圖名（選填）" style="flex:1;min-width:6em">
+  </div>
+  <input id="shUrl" class="inp" style="width:100%;margin-bottom:6px" placeholder="Connect 圖檔連結（https://web.connect.trimble.com/…）">
+  <div class="row"><button class="act" id="btnSheetAdd">加入圖紙</button></div>
+  <div id="shMsg" class="muted" style="margin-bottom:6px"></div>
+  <div id="shList" class="box" style="max-height:300px"></div>
+</section>
+
+<section id="t-model">
+  <div class="row">
+    <button class="act" id="btnModels">列出模型</button>
+    <button class="act" id="btnLayers">列出圖層</button>
+    <button class="act" id="btnShowAll">顯示全部</button>
+  </div>
+  <div id="models" class="box muted">按「列出模型」讀取已載入的模型。</div>
+  <h3>圖層（點選切換顯示）</h3>
+  <div id="layers" class="box muted">按「列出圖層」。</div>
+</section>
+
+<section id="t-props">
+  <div class="row">
+    <button class="act" id="btnSel">讀取選取物件屬性</button>
+    <button class="act" id="btnIso">隔離選取物件</button>
+    <button class="act" id="btnFocus">縮放到選取</button>
+  </div>
+  <div id="props" class="box muted">先在 3D 檢視器點選物件，再按「讀取選取物件屬性」。</div>
+</section>
+
+<section id="t-views">
+  <div class="row">
+    <button class="act" id="btnTop">俯視</button>
+    <button class="act" id="btnFront">前視</button>
+    <button class="act" id="btnSnap">截圖</button>
+    <button class="act" id="btnNewView">存成新視角</button>
+    <button class="act" id="btnViews">列出視角</button>
+  </div>
+  <div id="views" class="box muted">按「列出視角」讀取專案已存的視角，點名稱即可跳轉。</div>
+  <div id="snap"></div>
+</section>
+
+<script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let API;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const log = (...a) => { const l = $("log"); l.textContent += a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ") + "\n"; l.scrollTop = l.scrollHeight; };
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { log("error:", String(e && e.message || e)); } };
+
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === "t-" + b.dataset.t));
+});
+
+// 把任意巢狀物件攤平成 key / value 列，避免依賴未知的資料結構
+function flatten(obj, prefix = "", out = []) {
+  if (obj === null || obj === undefined) return out;
+  if (typeof obj !== "object") { out.push([prefix, obj]); return out; }
+  const isArr = Array.isArray(obj);
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    const key = prefix ? prefix + (isArr ? "[" + k + "]" : "." + k) : k;
+    if (v && typeof v === "object") flatten(v, key, out); else out.push([key, v]);
+  }
+  return out;
+}
+const rowsToTable = rows => "<table>" + rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("") + "</table>";
+
+const NOISY = new Set(["viewer.onCameraChanged", "viewer.onModelStateChanged", "viewer.onPresentationChanged"]);
+function onEvent(event, args) {
+  if (NOISY.has(event)) { $("evcount").textContent = (+$("evcount").textContent || 0) + 1; return; }
+  log("event:", event, event === "extension.accessToken" ? "(token received)" : (args === undefined ? "" : args));
+  if (event === "extension.accessToken") $("perm").textContent = "已取得 token";
+}
+
+async function loadProject() {
+  const p = await API.project.getProject();
+  $("pname").textContent = p.name || "-";
+  $("pid").textContent = p.id || "-";
+  $("pregion").textContent = p.location || p.region || "-";
+  try { $("pmembers").textContent = (await API.project.getMembers()).length; } catch (e) { $("pmembers").textContent = "無法取得"; }
+  try { const u = await API.user.getUserSettings(); $("plang").textContent = u.language || JSON.stringify(u); } catch (e) {}
+}
+
+async function main() {
+  try {
+    API = await TrimbleConnectWorkspace.connect(window.parent, onEvent, 30000);
+    $("status").textContent = "已連線"; $("status").className = "pill ok";
+    const host = await API.extension.getHost();
+    $("host").textContent = (host && typeof host === "object") ? (host.type || host.name || host.host || JSON.stringify(host)) : String(host);
+    await loadProject();
+    await API.extension.setStatusMessage("VIDE extension ready");
+  } catch (e) {
+    $("status").textContent = "連線失敗"; $("status").className = "pill bad";
+    log("error:", String(e));
+  }
+}
+
+$("btnProject").onclick = guard(loadProject);
+$("btnToken").onclick = guard(async () => {
+  const r = await API.extension.requestPermission("accesstoken");
+  if (r && r !== "pending" && r !== "denied") tcToken = r;
+  $("perm").textContent = (r === "pending" || r === "denied") ? r : "已取得 token";
+});
+
+// ---- Connect Core API（待辦 ToDo）----
+let tcToken = null, curProject = null;
+const REGION = { northamerica: "app", europe: "app21", asia: "app31", australia: "app32" };
+async function getToken() {
+  if (tcToken) return tcToken;
+  const r = await API.extension.requestPermission("accesstoken");
+  if (!r || r === "pending" || r === "denied") throw new Error("尚未授權（" + r + "）。請在 Connect 的授權提示按「允許」，再重試一次。");
+  tcToken = r; $("perm").textContent = "已取得 token";
+  return r;
+}
+async function tc(method, path, body) {
+  if (!curProject) curProject = await API.project.getProject();
+  const loc = String(curProject.location || curProject.region || "asia").toLowerCase();
+  const host = REGION[loc] || (loc.includes("eu") ? "app21" : loc.includes("asia") ? "app31" : loc.includes("aus") ? "app32" : "app");
+  const res = await fetch(`https://${host}.connect.trimble.com/tc/api/2.0${path}`, {
+    method, headers: { Authorization: "Bearer " + await getToken(), "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined });
+  if (res.status === 401) tcToken = null;
+  const txt = await res.text();
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${txt.slice(0, 200)}`);
+  return txt ? JSON.parse(txt) : {};
+}
+const TODO_PRI = { "高": "high", "中": "normal", "低": "low" };
+const TODO_ST = { "未處理": "NEW", "處理中": "OPEN", "待複查": "OPEN", "已結案": "DONE" };
+const TODO_RE = /⟦todo:([^⟧]+)⟧/;
+$("btnTodoProbe").onclick = guard(async () => {
+  if (!curProject) curProject = await API.project.getProject();
+  const list = await tc("GET", `/todos?projectId=${curProject.id}`);
+  log("ToDo 數量：", Array.isArray(list) ? list.length : JSON.stringify(list).slice(0, 200));
+  $("perm").textContent = "待辦 API 可用（" + (Array.isArray(list) ? list.length : "?") + " 筆）";
+});
+
+$("btnMenu").onclick = guard(async () => {
+  const icon = location.href.replace(/index\.html.*$/, "icon.svg");
+  await API.ui.setMenu({ title: "VIDE", icon, command: "vide_main", subMenus: [{ title: "Home", icon, command: "vide_home" }] });
+  log("setMenu done");
+});
+
+// ---- 模型 ----
+let models = [];
+const loadedModels = () => API.viewer.getModels("loaded");
+$("btnModels").onclick = guard(async () => {
+  models = await loadedModels();
+  $("models").innerHTML = models.length
+    ? models.map(m => `<div><b>${esc(m.name || m.id)}</b><br><span class="muted">${esc(m.id)}</span></div>`).join("")
+    : "目前沒有載入模型";
+});
+$("btnLayers").onclick = guard(async () => {
+  models = await loadedModels();
+  const box = $("layers"); box.innerHTML = models.length ? "" : "目前沒有載入模型";
+  for (const m of models) {
+    const layers = await API.viewer.getLayers(m.id);
+    const h = document.createElement("div"); h.innerHTML = `<b>${esc(m.name || m.id)}</b> <span class="muted">(${layers.length})</span>`; box.appendChild(h);
+    layers.forEach(l => {
+      const lab = document.createElement("label"); lab.className = "chk";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = l.visible !== false;
+      cb.onchange = guard(async () => { l.visible = cb.checked; await API.viewer.setLayersVisibility(m.id, [l]); });
+      lab.append(cb, document.createTextNode(l.name || l.id)); box.appendChild(lab);
+    });
+  }
+});
+$("btnShowAll").onclick = guard(async () => { await API.viewer.setObjectState(undefined, { visible: "reset" }); log("show all"); });
+
+// ---- 樓層導覽（以標籤 F01~Fnn 辨識）----
+let floorData = [];   // [{ n, modelId, layer }]
+let otherLayers = []; // 非樓層標籤（例如 Roof）
+let curFloor = null;
+const FLOOR_RE = /^F0*(\d{1,3})$/i;
+async function loadFloors() {
+  floorData = []; otherLayers = [];
+  const ms = await loadedModels();
+  for (const m of ms) {
+    const layers = await API.viewer.getLayers(m.id);
+    layers.forEach(l => {
+      const hit = FLOOR_RE.exec(String(l.name || "").trim());
+      if (hit) floorData.push({ n: +hit[1], modelId: m.id, layer: l });
+      else if (/^roof$/i.test(l.name || "")) otherLayers.push({ modelId: m.id, layer: l });
+    });
+  }
+  floorData.sort((a, b) => b.n - a.n);
+  const box = $("floors");
+  if (!floorData.length) { box.textContent = "找不到樓層標籤（需命名為 F01、F02…）。請確認模型已載入。"; return; }
+  box.innerHTML = "";
+  box.style.display = "grid"; box.style.gridTemplateColumns = "repeat(4, 1fr)"; box.style.gap = "4px";
+  floorData.forEach(f => {
+    const b = document.createElement("button");
+    b.className = "act"; b.textContent = "F" + String(f.n).padStart(2, "0"); b.dataset.n = f.n;
+    b.onclick = guard(() => gotoFloor(f.n));
+    box.appendChild(b);
+  });
+  $("floorNow").textContent = `共 ${floorData.length} 層，點選樓層跳轉`;
+  fillFloorSelects();
+}
+async function applyVisibility(pred) {
+  const byModel = new Map();
+  const push = (modelId, layer, vis) => {
+    if (!byModel.has(modelId)) byModel.set(modelId, []);
+    byModel.get(modelId).push(Object.assign({}, layer, { visible: vis }));
+  };
+  floorData.forEach(f => push(f.modelId, f.layer, pred(f.n)));
+  otherLayers.forEach(o => push(o.modelId, o.layer, pred(Infinity)));
+  for (const [mid, arr] of byModel) await API.viewer.setLayersVisibility(mid, arr);
+}
+async function gotoFloor(n) {
+  if (!floorData.length) await loadFloors();
+  if (!floorData.some(f => f.n === n)) { log("沒有第", n, "層"); return; }
+  const mode = document.querySelector('input[name="fmode"]:checked').value;
+  await applyVisibility(k => k !== Infinity && (mode === "only" ? k === n : k <= n));
+  curFloor = n;
+  $("iFloor").value = n;
+  document.querySelectorAll("#floors button").forEach(b => {
+    const on = +b.dataset.n === n;
+    b.style.background = on ? "var(--brand)" : ""; b.style.color = on ? "#fff" : "";
+  });
+  $("floorNow").textContent = "目前：F" + String(n).padStart(2, "0") + (mode === "only" ? "（只看此層）" : "（此層以下）");
+  if ($("fTop").checked) await API.viewer.setCamera("top");
+}
+$("btnFloors").onclick = guard(loadFloors);
+$("btnFloorAll").onclick = guard(async () => {
+  if (!floorData.length) await loadFloors();
+  await applyVisibility(() => true); curFloor = null; $("floorNow").textContent = "顯示全部樓層";
+  document.querySelectorAll("#floors button").forEach(b => { b.style.background = ""; b.style.color = ""; });
+});
+$("btnJump").onclick = guard(async () => { const n = parseInt($("fJump").value, 10); if (n) await gotoFloor(n); });
+$("fJump").onkeydown = e => { if (e.key === "Enter") $("btnJump").click(); };
+document.querySelectorAll('input[name="fmode"]').forEach(r => r.onchange = guard(async () => { if (curFloor) await gotoFloor(curFloor); }));
+$("btnFloorView").onclick = guard(async () => {
+  if (!curFloor) return log("請先選擇樓層");
+  const name = "F" + String(curFloor).padStart(2, "0") + " 平面";
+  await API.view.createView({ name });
+  log("created view:", name);
+});
+
+// ---- 問題標示（以專案視角 + 文字標註實作）----
+// 命名規則：[問題][F12][高] 標題；說明放在視角 description。
+let lastPick = null;
+const ISSUE_RE = /^\[問題\]\[F(\d+)\]\[(.)\](?:\[(未處理|處理中|待複查|已結案)\])?(?:\[([ABC])\])?\s*(.*)$/;
+const STATUSES = ["未處理", "處理中", "待複查", "已結案"];
+// 分級 A／B／C 寫在視角名稱；責任人、期限、待辦 ID 寫在視角說明
+const GRADES = { A: "需設計判斷", B: "現場可處理", C: "僅記錄" };
+const issueName = (floor, pri, status, grade, title) => `[問題][F${String(floor).padStart(2, "0")}][${pri}][${status}]${grade ? `[${grade}]` : ""} ${title}`;
+const fl2 = n => +n ? "F" + String(n).padStart(2, "0") : "全區";
+const SHEET_RE = /⟦圖:([^⟧]*)⟧/;
+const OWNER_RE = /⟦責任人:([^⟧]*)⟧/, DUE_RE = /⟦期限:(\d{4}-\d{2}-\d{2})⟧/;
+const buildDesc = (note, owner, due, todo, sheet) => [note || "", sheet ? `⟦圖:${String(sheet).replace(/[⟦⟧]/g, "")}⟧` : "", owner ? `⟦責任人:${owner.replace(/[⟦⟧]/g, "")}⟧` : "", due ? `⟦期限:${due}⟧` : "", todo ? `⟦todo:${todo}⟧` : ""].filter(Boolean).join(" ");
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const saveIssue = (i, c = {}) => {
+  const x = Object.assign({}, i, c);
+  return API.view.updateView({ id: i.v.id, name: issueName(x.floor, x.pri, x.status, x.grade, x.title), description: buildDesc(x.note, x.owner, x.due, x.todo, x.sheet) || " " });
+};
+function fillFloorSelects() {
+  const ns = floorData.map(f => f.n);
+  $("iFloor").innerHTML = ns.map(n => `<option value="${n}">${fl2(n)}</option>`).join("") || '<option value="0">全區（無樓層標籤）</option>';
+  const keep = $("fFloor").value;
+  $("fFloor").innerHTML = '<option value="">全部樓層</option>' + ns.map(n => `<option value="${n}">${fl2(n)}</option>`).join("");
+  $("fFloor").value = keep;
+  if (curFloor) $("iFloor").value = curFloor;
+}
+
+// 記住最近一次在檢視器點選的位置（Connect 回報單位為公尺，標註需毫米）
+const _onEvent = onEvent;
+onEvent = function (event, args) {
+  if (event === "viewer.onPicked" && args && args.data && args.data.position) {
+    const p = args.data.position;
+    lastPick = { x: p.x * 1000, y: p.y * 1000, z: p.z * 1000, modelId: args.data.modelId, objectId: args.data.objectRuntimeId };
+    $("pickInfo").textContent = `已選位置：x ${p.x.toFixed(1)}, y ${p.y.toFixed(1)}, z ${p.z.toFixed(1)} m`;
+  }
+  _onEvent(event, args);
+};
+
+async function listIssues() {
+  const views = await API.view.getViews();
+  const q = $("fSearch").value.trim().toLowerCase(), ff = $("fFloor").value;
+  const fs = $("fStatus").value, fg = $("fGrade").value, fo = $("fOver").checked, now = today();
+  const all = views.map(v => {
+    const m = ISSUE_RE.exec(v.name || "");
+    if (!m) return null;
+    let d = v.description || "";
+    const pick = re => { const hit = re.exec(d); d = d.replace(re, ""); return hit ? hit[1] : ""; };
+    const todo = pick(TODO_RE) || null, owner = pick(OWNER_RE), due = pick(DUE_RE), sheet = pick(SHEET_RE);
+    d = d.trim();
+    // Connect 在說明為空時會把名稱填進說明欄，這裡視為「無說明」
+    const i = { v, todo, owner, due, sheet, note: d.startsWith("[問題]") ? "" : d, floor: +m[1], pri: m[2], status: m[3] || "未處理", grade: m[4] || "", title: m[5] };
+    i.over = !!due && due < now && i.status !== "已結案";
+    return i;
+  }).filter(Boolean);
+  const open = all.filter(i => i.status !== "已結案");
+  $("issueSum").innerHTML = all.length
+    ? `未結案 ${open.length} 筆（待複查 ${open.filter(i => i.status === "待複查").length}）：A ${open.filter(i => i.grade === "A").length}　B ${open.filter(i => i.grade === "B").length}　C ${open.filter(i => i.grade === "C").length}　未分級 ${open.filter(i => !i.grade).length}　<span class="${open.some(i => i.over) ? "over" : ""}">逾期 ${open.filter(i => i.over).length}</span>`
+    : "";
+  const items = all
+    .filter(i => !ff || i.floor === +ff)
+    .filter(i => !fs || i.status === fs)
+    .filter(i => !fg || (fg === "-" ? !i.grade : i.grade === fg))
+    .filter(i => !fo || i.over)
+    .filter(i => !q || (i.title + " " + i.note + " " + i.owner).toLowerCase().includes(q))
+    .sort((a, b) => (b.over - a.over) || (a.grade || "Z").localeCompare(b.grade || "Z") || b.floor - a.floor);
+  const box = $("issues"); box.innerHTML = items.length ? "" : "沒有符合的問題";
+  items.forEach(i => {
+    const d = document.createElement("div"); d.className = "issue";
+    d.innerHTML = `<span class="tag gr-${i.grade}" title="${esc(GRADES[i.grade] || "")}">${i.grade ? i.grade + " " + GRADES[i.grade] : "未分級"}</span><span class="tag ${i.pri === "高" ? "hi" : ""}">${esc(i.pri)}</span><span class="tag">${fl2(i.floor)}</span><span class="tag st st-${STATUSES.indexOf(i.status)}">${esc(i.status)}</span>${i.todo ? '<span class="tag" title="已同步為 Connect 待辦">待辦</span>' : ""}${i.sheet ? `<a class="tag" data-sheet="${esc(i.sheet)}" title="開啟圖紙">圖 ${esc(i.sheet)}</a>` : ""}<a data-go="1">${esc(i.title)}</a>` +
+      (i.note ? `<div class="muted">${esc(i.note)}</div>` : "") +
+      `<div class="muted">責任人：${esc(i.owner || "未指派")}　期限：<span class="${i.over ? "over" : ""}">${esc(i.due || "未定")}${i.over ? "（逾期）" : ""}</span></div>` +
+      `<div class="stbtns muted">狀態：` + STATUSES.filter(x => x !== i.status).map(x => `<a data-s="${x}" style="font-weight:400">${x}</a>`).join(" ｜ ") +
+      `　分級：` + Object.keys(GRADES).filter(g => g !== i.grade).map(g => `<a data-g="${g}" style="font-weight:400" title="${GRADES[g]}">${g}</a>`).join(" ｜ ") +
+      `　<a data-e="1" style="font-weight:400">指派</a>　<a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>` +
+      (i.status === "待複查" ? `<div class="stbtns muted">複查：<a data-rv="1" style="font-weight:400">填寫複查結果</a></div><div class="row" data-rvform="1" style="display:none;margin:4px 0 0"><input class="inp" data-who placeholder="複查人" style="width:6em" value="${esc(localStorage.getItem("vide.insp.who") || "")}"><input class="inp" data-why placeholder="退回理由（通過可不填）" style="flex:1;min-width:6em"><button class="act" data-ok>通過並結案</button><button class="act" data-ng>退回</button></div>` : "") +
+      `<div class="row" data-form="1" style="display:none;margin:4px 0 0"><input class="inp" data-owner placeholder="責任人" style="flex:1;min-width:6em" value="${esc(i.owner)}"><input type="date" class="inp" data-due value="${esc(i.due)}"><button class="act" data-save>儲存</button></div>`;
+    d.querySelectorAll("a[data-sheet]").forEach(el => el.onclick = guard(() => openSheet(el.dataset.sheet)));
+    d.querySelectorAll("a[data-s]").forEach(el => el.onclick = guard(async () => {
+      await saveIssue(i, { status: el.dataset.s });
+      if (i.todo) { try { await tc("PUT", `/todos/${i.todo}`, { status: TODO_ST[el.dataset.s] }); log("待辦狀態已同步"); } catch (e) { log("待辦同步失敗：", String(e)); } }
+      log("狀態更新：", i.title, "→", el.dataset.s); await listIssues();
+    }));
+    d.querySelectorAll("a[data-g]").forEach(el => el.onclick = guard(async () => {
+      await saveIssue(i, { grade: el.dataset.g }); log("分級更新：", i.title, "→", el.dataset.g); await listIssues();
+    }));
+    const rvf = d.querySelector("[data-rvform]");
+    if (rvf) {
+      d.querySelector("a[data-rv]").onclick = () => { rvf.style.display = rvf.style.display === "none" ? "flex" : "none"; };
+      const review = ok => guard(async () => {
+        const who = rvf.querySelector("[data-who]").value.trim(), why = rvf.querySelector("[data-why]").value.trim();
+        if (!who) return log("請填複查人");
+        if (!ok && !why) return log("退回請填理由");
+        try { localStorage.setItem("vide.insp.who", who); } catch (e) {}
+        const rec = `〔複查 ${today()} ${who.replace(/[〔〕⟦⟧]/g, "")} ${ok ? "通過" : "退回：" + why.replace(/[〔〕⟦⟧]/g, "")}〕`;
+        const st = ok ? "已結案" : "處理中";
+        await saveIssue(i, { status: st, note: [i.note, rec].filter(Boolean).join(" ") });
+        if (i.todo) { try { await tc("PUT", `/todos/${i.todo}`, { status: TODO_ST[st] }); } catch (e) { log("待辦同步失敗：", String(e)); } }
+        log("複查", ok ? "通過" : "退回", "：", i.title); await listIssues();
+      });
+      rvf.querySelector("[data-ok]").onclick = review(true);
+      rvf.querySelector("[data-ng]").onclick = review(false);
+    }
+    const form = d.querySelector("[data-form]");
+    d.querySelector("a[data-e]").onclick = () => { form.style.display = form.style.display === "none" ? "flex" : "none"; };
+    d.querySelector("[data-save]").onclick = guard(async () => {
+      await saveIssue(i, { owner: form.querySelector("[data-owner]").value.trim(), due: form.querySelector("[data-due]").value });
+      log("指派更新：", i.title); await listIssues();
+    });
+    d.querySelector("a[data-go]").onclick = guard(async () => {
+      // 視角只存相機與標註，不含圖層顯示，所以先套用該樓層，再還原視角
+      if (i.floor) { if (!floorData.length) await loadFloors(); await gotoFloor(i.floor); }
+      await API.view.selectView(i.v.id);
+      log("跳到問題：", i.title);
+    });
+    const del = d.querySelector("a[data-x]");
+    del.onclick = guard(async () => {
+      if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "再按一次確認刪除"; return; }
+      if (i.todo) { try { await tc("DELETE", `/todos/${i.todo}`); } catch (e) { log("待辦刪除失敗：", String(e)); } }
+      await API.view.deleteView(i.v.id); await listIssues();
+    });
+    box.appendChild(d);
+  });
+}
+$("btnIssueList").onclick = guard(async () => { if (!floorData.length) await loadFloors(); await listIssues(); });
+$("fFloor").onchange = guard(listIssues);
+$("fStatus").onchange = guard(listIssues);
+$("fGrade").onchange = guard(listIssues);
+$("fOver").onchange = guard(listIssues);
+$("fSearch").oninput = guard(listIssues);
+$("btnIssueAdd").onclick = guard(async () => {
+  const title = $("iTitle").value.trim();
+  if (!title) return log("請輸入問題標題");
+  if (!floorData.length) await loadFloors();
+  const floor = +$("iFloor").value;
+  const grade = $("iGrade").value, owner = $("iOwner").value.trim(), due = $("iDue").value;
+  if (lastPick) {
+    const s = { positionX: lastPick.x, positionY: lastPick.y, positionZ: lastPick.z, modelId: lastPick.modelId, objectId: lastPick.objectId };
+    const e = { positionX: lastPick.x, positionY: lastPick.y, positionZ: lastPick.z + 1500 };
+    await API.markup.addTextMarkup([{ text: `${fl2(floor)} ${title}`, start: s, end: e, color: { r: 220, g: 38, b: 38, a: 255 } }]);
+  }
+  let todoId = null;
+  const note = $("iNote").value.trim();
+  if ($("iTodo").checked) {
+    try {
+      if (!curProject) curProject = await API.project.getProject();
+      const pos = lastPick ? `（位置 x ${(lastPick.x / 1000).toFixed(1)}, y ${(lastPick.y / 1000).toFixed(1)}, z ${(lastPick.z / 1000).toFixed(1)} m）` : "";
+      const t = await tc("POST", "/todos", { projectId: curProject.id, label: `[${fl2(floor)}] ${title}`,
+        description: `${note}\n分級：${grade ? grade + " " + GRADES[grade] : "未分級"}　責任人：${owner || "未指派"}　期限：${due || "未定"}\n樓層：${fl2(floor)} ${pos}\n（由 VIDE Connect Extension 建立）`.trim(), priority: TODO_PRI[$("iPri").value] });
+      todoId = t.id; log("已建立待辦：", todoId);
+    } catch (e) { log("待辦建立失敗（問題仍會建立）：", String(e)); }
+  }
+  await API.view.createView({ name: issueName(floor, $("iPri").value, "未處理", grade, title), description: buildDesc(note, owner, due, todoId, $("iSheet").value) });
+  $("iTitle").value = ""; $("iNote").value = ""; $("iOwner").value = ""; $("iDue").value = "";
+  log("已建立問題：", fl2(floor), title);
+  await listIssues();
+});
+
+// ---- 工序（施工順序播放）----
+// 依序比對，先符合者為準。要換模型時只需調整這張表或在畫面上改分組。
+const SEQ_PHASES = [
+  ["基地與街道", /^s_|street|site|^grid$|基地|軸線/i],
+  ["基礎", /foundation|footing|基礎/i],
+  ["柱", /column|柱/i],
+  ["樓板", /^floors?$|slab|樓板/i],
+  ["屋架與樑", /rafter|beam|truss|屋架|樑|梁/i],
+  ["屋頂", /^roof|屋頂/i],
+  ["牆", /wall|牆/i],
+  ["門窗", /door|window|門|窗/i],
+  ["欄杆與植栽", /handrail|plant|欄杆|植栽/i],
+  ["室內裝修與家具", /light|table|seating|decor|coffee|music|mats|furniture|figure|家具|裝修/i]
+];
+const SEQ_KEY = "vide.seq.map";
+let seq = { layers: [], names: [], map: {}, steps: [], at: 1, timer: null, run: 0 };
+const seqSaved = () => { try { return JSON.parse(localStorage.getItem(SEQ_KEY) || "{}"); } catch (e) { return {}; } };
+const seqStore = m => { try { localStorage.setItem(SEQ_KEY, JSON.stringify(m)); } catch (e) {} };
+function seqDefault(name, floorMode) {
+  if (/^3d bldgs|buildings?/i.test(name)) return "env";
+  if (/^dimensions?$|尺寸/i.test(name)) return "hide";
+  if (/^(layer0|untagged)$/i.test(name)) {
+    const tagged = seq.layers.filter(x => SEQ_PHASES.slice(1).some(p => p[1].test(x.name))).length;
+    return floorMode || tagged >= 3 ? "env" : "always";
+  }
+  if (floorMode) {
+    const f = FLOOR_RE.exec(name.trim());
+    if (f) return "F" + String(+f[1]).padStart(2, "0");
+    return /^roof$|屋頂/i.test(name) ? "屋頂" : "always";
+  }
+  const hit = SEQ_PHASES.find(p => p[1].test(name));
+  return hit ? hit[0] : "always";
+}
+async function seqLoad() {
+  seqStop();
+  seq.layers = [];
+  for (const m of await loadedModels()) {
+    (await API.viewer.getLayers(m.id)).forEach(l => seq.layers.push({ modelId: m.id, layer: l, name: String(l.name || "") }));
+  }
+  if (!seq.layers.length) { $("seqSteps").textContent = "找不到圖層。請先載入模型。"; return; }
+  seqBuild();
+  seq.at = 1; seqRender();
+  $("seqNow").textContent = `共 ${seq.steps.length} 步，按播放或下一步`;
+  actRender();
+}
+function seqBuild() {
+  const floors = seq.layers.filter(x => FLOOR_RE.test(x.name.trim())).map(x => "F" + String(+FLOOR_RE.exec(x.name.trim())[1]).padStart(2, "0"));
+  const floorMode = floors.length >= 3;
+  seq.names = floorMode ? [...new Set(floors)].sort().concat("屋頂") : SEQ_PHASES.map(p => p[0]);
+  const saved = seqSaved();
+  seq.map = {};
+  seq.layers.forEach(x => {
+    const g = saved[x.name];
+    seq.map[x.name] = g && (seq.names.includes(g) || ["env", "hide", "always"].includes(g)) ? g : seqDefault(x.name, floorMode);
+  });
+  seq.steps = schSort(seq.names.filter(n => Object.values(seq.map).includes(n)));
+  $("seqRange").max = Math.max(1, seq.steps.length);
+  const opts = g => [["always", "一直顯示"], ["env", "周邊與未分類"], ["hide", "不顯示"]].concat(seq.names.map(n => [n, n]))
+    .map(([v, t]) => `<option value="${esc(v)}" ${v === g ? "selected" : ""}>${esc(t)}</option>`).join("");
+  $("seqMap").innerHTML = Object.keys(seq.map).sort().map(n =>
+    `<div style="display:flex;gap:6px;align-items:center;margin-bottom:3px"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(n)}">${esc(n)}</span><select class="inp" style="padding:1px;width:8em;flex:none" data-l="${esc(n)}">${opts(seq.map[n])}</select></div>`).join("");
+  $("seqMap").querySelectorAll("select").forEach(sel => sel.onchange = guard(async () => {
+    const m = seqSaved(); m[sel.dataset.l] = sel.value; seqStore(m);
+    const open = seq.at; seqBuild(); seq.at = Math.min(open, seq.steps.length); await seqShow(seq.at);
+  }));
+}
+function seqRender() {
+  $("seqRange").value = seq.at;
+  $("seqSteps").innerHTML = seq.steps.map((n, i) => {
+    const count = Object.values(seq.map).filter(v => v === n).length;
+    const on = i + 1 === seq.at;
+    return `<div data-i="${i + 1}" style="cursor:pointer;padding:2px 6px;border-radius:4px;${on ? "background:var(--brand);color:#fff" : ""}">${i + 1}. ${esc(n)} <span style="opacity:.7">（${count} 圖層）${esc(schLabel(n))}</span></div>`;
+  }).join("");
+  $("seqSteps").querySelectorAll("[data-i]").forEach(d => d.onclick = guard(async () => { seqStop(); await seqShow(+d.dataset.i); }));
+}
+async function seqApply(visible) {
+  const byModel = new Map();
+  seq.layers.forEach(x => {
+    if (!byModel.has(x.modelId)) byModel.set(x.modelId, []);
+    byModel.get(x.modelId).push(Object.assign({}, x.layer, { visible: visible(x) }));
+  });
+  for (const [mid, arr] of byModel) await API.viewer.setLayersVisibility(mid, arr);
+}
+async function seqShow(k) {
+  if (!seq.layers.length) await seqLoad();
+  if (!seq.steps.length) return log("沒有可播放的工序");
+  seq.at = Math.min(Math.max(1, k), seq.steps.length);
+  const only = $("seqOnly").checked, env = $("seqEnv").checked;
+  await seqApply(x => {
+    const g = seq.map[x.name];
+    if (g === "always") return true;
+    if (g === "env") return env;
+    if (g === "hide") return false;
+    const i = seq.steps.indexOf(g) + 1;
+    return only ? i === seq.at : i <= seq.at;
+  });
+  $("seqNow").textContent = `第 ${seq.at} / ${seq.steps.length} 步：${seq.steps[seq.at - 1]}${schLabel(seq.steps[seq.at - 1])}`;
+  seqRender();
+}
+// 示範鏡頭：依模型組合記在這台電腦
+const seqCamKey = () => "vide.seq.cam." + [...new Set(seq.layers.map(x => x.modelId))].sort().join(",");
+async function seqSaveCam() {
+  if (!seq.layers.length) await seqLoad();
+  const cam = await API.viewer.getCamera();
+  localStorage.setItem(seqCamKey(), JSON.stringify(cam));
+  log("已記住鏡頭", cam);
+  $("btnSeqCam").textContent = "已記住 ✓";
+  setTimeout(() => $("btnSeqCam").textContent = "記住鏡頭", 1500);
+}
+async function seqGoCam(quiet) {
+  if (!seq.layers.length) await seqLoad();
+  const raw = localStorage.getItem(seqCamKey());
+  if (!raw) { if (!quiet) $("seqNow").textContent = "還沒有記住鏡頭"; return; }
+  await API.viewer.setCamera(JSON.parse(raw), { animationTime: 600 });
+}
+function seqStop() {
+  seq.run++; clearTimeout(seq.timer); seq.timer = null;
+  $("btnSeqPlay").textContent = "▶ 播放";
+}
+async function seqPlay() {
+  if (seq.timer) return seqStop();
+  if (!seq.layers.length) await seqLoad();
+  if (!seq.steps.length) return;
+  const run = ++seq.run;
+  $("btnSeqPlay").textContent = "⏸ 暫停";
+  let k = seq.at >= seq.steps.length || !$("seqNow").textContent.startsWith("第") ? 1 : seq.at + 1;
+  const tick = guard(async () => {
+    if (run !== seq.run) return;
+    await seqShow(k);
+    if (run !== seq.run) return;
+    if (k >= seq.steps.length) return seqStop();
+    k++;
+    seq.timer = setTimeout(tick, +$("seqSpeed").value);
+  });
+  if (k === 1) await seqGoCam(true);
+  if (run !== seq.run) return;
+  seq.timer = setTimeout(tick, 0);
+}
+$("btnSeqLoad").onclick = guard(seqLoad);
+$("btnSeqCam").onclick = guard(seqSaveCam);
+$("btnSeqGoCam").onclick = guard(() => seqGoCam(false));
+$("btnSeqPlay").onclick = guard(seqPlay);
+$("btnSeqNext").onclick = guard(async () => { seqStop(); await seqShow($("seqNow").textContent.startsWith("第") ? seq.at + 1 : 1); });
+$("btnSeqPrev").onclick = guard(async () => { seqStop(); await seqShow(seq.at - 1); });
+$("seqRange").onchange = guard(async () => { seqStop(); await seqShow(+$("seqRange").value); });
+$("seqOnly").onchange = $("seqEnv").onchange = guard(async () => { if (seq.layers.length) await seqShow(seq.at); });
+$("btnSeqAll").onclick = guard(async () => {
+  seqStop();
+  if (!seq.layers.length) await seqLoad();
+  await seqApply(() => true);
+  $("seqNow").textContent = "已顯示全部圖層";
+});
+$("btnSeqReset").onclick = guard(async () => { seqStore({}); await seqLoad(); });
+
+// ---- WBS 排程（依模型組合記在這台電腦）----
+const SCH_HEAD = ["WBS", "順序", "工項名稱", "圖層", "圖層數", "預定開工", "預定完工", "工期(日曆天)", "備註"];
+const schKey = () => "vide.seq.sch." + [...new Set(seq.layers.map(x => x.modelId))].sort().join(",");
+const schSaved = () => { try { return JSON.parse(localStorage.getItem(schKey()) || "{}"); } catch (e) { return {}; } };
+const schDays = r => r && r.start && r.end ? Math.round((Date.parse(r.end) - Date.parse(r.start)) / 864e5) + 1 : "";
+function schLabel(name) {
+  const r = schSaved()[name];
+  if (!r || (!r.start && !r.end)) return "";
+  const days = schDays(r);
+  return `　${r.start || "?"} ～ ${r.end || "?"}${days === "" ? "" : `（${days} 天）`}`;
+}
+// 全部工項都有開工日就依日期排，否則依「順序」欄
+function schSort(names) {
+  const sch = schSaved();
+  if (!names.some(n => sch[n])) return names;
+  const byDate = names.every(n => sch[n] && sch[n].start);
+  const key = n => {
+    const r = sch[n] || {};
+    const no = String(r.no == null ? 999999 : r.no).padStart(12, "0"), start = r.start || "9999-99-99";
+    return byDate ? start + no : no + start;
+  };
+  return names.map((n, i) => [key(n), i, n]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]).map(x => x[2]);
+}
+function schRows() {
+  const sch = schSaved();
+  return seq.steps.map((n, i) => {
+    const r = sch[n] || {};
+    const layers = Object.keys(seq.map).filter(l => seq.map[l] === n).sort();
+    return [i + 1, r.no == null ? i + 1 : r.no, n, layers.join("、"), layers.length, r.start || "", r.end || "", schDays(r), r.note || ""];
+  });
+}
+const schSafe = v => { const t = String(v); return /^[=+\-@]/.test(t) ? "'" + t : t; };
+function schParse(text) {
+  text = text.replace(/^\uFEFF/, "");
+  const sep = text.split("\n")[0].includes("\t") ? "\t" : ",";
+  const rows = [[]]; let cell = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"' && !cell) quoted = true;
+    else if (c === sep) { rows[rows.length - 1].push(cell); cell = ""; }
+    else if (c === "\n") { rows[rows.length - 1].push(cell); cell = ""; rows.push([]); }
+    else if (c !== "\r") cell += c;
+  }
+  rows[rows.length - 1].push(cell);
+  return rows.filter(r => r.some(v => v.trim()));
+}
+// 接受 2027-01-05、2027/1/5、116/1/5（民國）；空白回傳 ""，看不懂回傳 null
+function schDate(v) {
+  v = String(v || "").trim();
+  if (!v) return "";
+  const m = /^(\d{3,4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/.exec(v);
+  if (!m) return null;
+  const y = m[1].length === 3 ? +m[1] + 1911 : +m[1];
+  const d = new Date(Date.UTC(y, m[2] - 1, +m[3]));
+  return d.getUTCMonth() === m[2] - 1 && d.getUTCDate() === +m[3] ? d.toISOString().slice(0, 10) : null;
+}
+async function schApply(text) {
+  if (!seq.layers.length) await seqLoad();
+  if (!seq.layers.length) return;
+  const rows = schParse(text);
+  const head = (rows.shift() || []).map(h => h.trim());
+  const col = k => head.indexOf(k);
+  if (col("工項名稱") < 0) { $("schMsg").textContent = "找不到「工項名稱」欄，請保留匯出檔的標題列。"; return; }
+  const sch = {}, warn = [];
+  rows.forEach(r => {
+    const get = k => col(k) < 0 ? "" : String(r[col(k)] || "").trim();
+    const name = get("工項名稱");
+    if (!name) return;
+    if (!seq.steps.includes(name)) return warn.push(`找不到工項「${name}」，已略過`);
+    const start = schDate(get("預定開工")), end = schDate(get("預定完工"));
+    if (start === null || end === null) warn.push(`${name}：日期格式看不懂，該欄留空`);
+    if (start && end && end < start) warn.push(`${name}：完工日早於開工日`);
+    const no = get("順序") === "" ? null : Number(get("順序"));
+    sch[name] = { no: Number.isFinite(no) ? no : null, start: start || "", end: end && !(start && end < start) ? end : "", note: get("備註") };
+  });
+  const count = Object.keys(sch).length;
+  if (!count) { $("schMsg").textContent = ["沒有可匯入的工項。"].concat(warn).join("\n"); return; }
+  seqStop();
+  localStorage.setItem(schKey(), JSON.stringify(sch));
+  seqBuild(); seq.at = 1; seqRender();
+  $("seqNow").textContent = `已套用排程，共 ${seq.steps.length} 步，按播放或下一步`;
+  $("schMsg").textContent = [`已匯入 ${count} 個工項。`].concat(warn).join("\n");
+  actRender();
+}
+$("btnSchExport").onclick = guard(async () => {
+  if (!seq.layers.length) await seqLoad();
+  if (!seq.steps.length) { $("schMsg").textContent = "沒有工項可匯出。"; return; }
+  const rows = [SCH_HEAD].concat(schRows()).map(r => r.map(schSafe));
+  const csv = rows.map(r => r.map(v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "WBS排程.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $("schText").value = rows.map(r => r.join("\t")).join("\n");
+  $("schMsg").textContent = `已匯出 ${rows.length - 1} 個工項。若沒有下載，可全選上面文字框貼到 Excel。`;
+});
+$("btnSchImport").onclick = () => { $("schFile").value = ""; $("schFile").click(); };
+$("schFile").onchange = guard(async () => {
+  const f = $("schFile").files[0];
+  if (!f) return;
+  const buf = await f.arrayBuffer();
+  let text;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+  catch (e) { text = new TextDecoder("big5").decode(buf); }   // Excel 另存的 CSV 常是 Big5
+  await schApply(text);
+});
+$("btnSchApply").onclick = guard(() => schApply($("schText").value));
+$("btnSchClear").onclick = guard(async () => {
+  if (!seq.layers.length) await seqLoad();
+  localStorage.removeItem(schKey());
+  seqStop(); seqBuild(); seq.at = 1; seqRender();
+  $("schText").value = "";
+  $("schMsg").textContent = "已清除排程，恢復預設順序。";
+  actRender();
+});
+
+// ---- 計畫對實際（實際進度記在這台電腦，依模型組合；以工項名稱對應排程）----
+const actKey = () => "vide.seq.act." + [...new Set(seq.layers.map(x => x.modelId))].sort().join(",");
+const actSaved = () => { try { return JSON.parse(localStorage.getItem(actKey()) || "{}"); } catch (e) { return {}; } };
+const actStore = m => { try { localStorage.setItem(actKey(), JSON.stringify(m)); } catch (e) {} };
+const dayN = d => Date.parse(d) / 864e5;
+const todayIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const actDay = () => /^\d{4}-\d{2}-\d{2}$/.test($("actDate").value) ? $("actDate").value : todayIso();
+// 計畫完成度：統計日當天依工期線性推算
+function actPlanPct(r, D) {
+  if (!r || !r.start || !r.end) return null;
+  if (D < r.start) return 0;
+  if (D >= r.end) return 100;
+  return Math.round((dayN(D) - dayN(r.start) + 1) / (dayN(r.end) - dayN(r.start) + 1) * 100);
+}
+function actEval(name, D) {
+  const p = schSaved()[name] || {}, a = actSaved()[name] || {};
+  const plan = actPlanPct(p, D);
+  let pct = a.pct === undefined || a.pct === "" || a.pct === null ? 0 : Math.min(100, Math.max(0, +a.pct || 0));
+  if (a.end) pct = 100;
+  const done = pct >= 100, started = done || !!a.start || pct > 0;
+  const mk = (st, cls, late) => ({ plan, pct, st, cls, done, started, late: !!late, sched: !!(p.start && p.end) });
+  if (done) {
+    if (a.end && p.end) {
+      const d = dayN(a.end) - dayN(p.end);
+      return mk(d > 0 ? `已完工，晚 ${d} 天` : d < 0 ? `已完工，早 ${-d} 天` : "準時完工", d > 0 ? "bad" : "ok", d > 0);
+    }
+    return mk("已完成", "ok");
+  }
+  if (started) {
+    if (plan !== null && plan - pct > 10) return mk(`進行中，落後 ${plan - pct} 點`, "bad", true);
+    if (p.end && D > p.end) return mk(`進行中，已逾完工日 ${dayN(D) - dayN(p.end)} 天`, "bad", true);
+    return mk("進行中，正常", "ok");
+  }
+  if (!p.start) return mk("未排程", "mute");
+  if (p.end && D > p.end) return mk(`未開工，已逾完工日 ${dayN(D) - dayN(p.end)} 天`, "bad", true);
+  if (D > p.start) return mk(`未開工，已逾開工日 ${dayN(D) - dayN(p.start)} 天`, "bad", true);
+  if (D === p.start) return mk("今日應開工", "warn");
+  return mk("尚未到", "mute");
+}
+const ACT_COLOR = { ok: "var(--ok)", bad: "var(--bad)", warn: "#b9770e", mute: "var(--mute)" };
+function actSummary() {
+  const D = actDay();
+  const rows = seq.steps.map(n => [n, actEval(n, D), schSaved()[n] || {}]);
+  const sch = rows.filter(x => x[1].sched);
+  const use = sch.length ? sch : [];
+  if (!use.length) { $("actSum").textContent = seq.steps.length ? "還沒有排程日期，整體進度無法計算。" : ""; return; }
+  const w = r => Math.max(1, dayN(r[2].end) - dayN(r[2].start) + 1);
+  const tw = use.reduce((t, r) => t + w(r), 0);
+  const plan = Math.round(use.reduce((t, r) => t + r[1].plan * w(r), 0) / tw);
+  const real = Math.round(use.reduce((t, r) => t + r[1].pct * w(r), 0) / tw);
+  const gap = real - plan, late = rows.filter(x => x[1].late).length;
+  $("actSum").innerHTML = `${esc(D)}　計畫 ${plan}%／實際 ${real}%（${gap < 0 ? `<span style="color:var(--bad)">落後 ${-gap} 點</span>` : gap > 0 ? `<span style="color:var(--ok)">超前 ${gap} 點</span>` : "持平"}）　落後工項 ${late} 個`;
+}
+function actStatusCells() {
+  const D = actDay();
+  $("actList").querySelectorAll("[data-st]").forEach(el => {
+    const e = actEval(el.dataset.st, D);
+    el.textContent = `${e.st}${e.plan === null ? "" : `（計畫 ${e.plan}%）`}`;
+    el.style.color = ACT_COLOR[e.cls];
+  });
+  actSummary();
+}
+function actRender() {
+  if (!$("actDate").value) $("actDate").value = todayIso();
+  if (!seq.steps.length) { $("actList").textContent = "先匯入 WBS 排程並按「讀取圖層」。"; $("actSum").textContent = ""; return; }
+  const sch = schSaved(), act = actSaved();
+  $("actList").innerHTML = seq.steps.map((n, i) => {
+    const r = sch[n] || {}, a = act[n] || {};
+    const pct = a.end ? 100 : (a.pct === undefined || a.pct === null ? "" : a.pct);
+    return `<div style="padding:4px 0;border-bottom:1px solid var(--line)" data-n="${esc(n)}">` +
+      `<div><b>${i + 1}. ${esc(n)}</b> <span class="muted">計畫 ${r.start ? esc(r.start) : "?"} ～ ${r.end ? esc(r.end) : "?"}</span></div>` +
+      `<div class="row" style="margin:3px 0;gap:4px;align-items:center"><label class="chk">實際開工 <input type="date" class="inp" data-f="start" value="${esc(a.start || "")}"></label>` +
+      `<label class="chk">完工 <input type="date" class="inp" data-f="end" value="${esc(a.end || "")}"></label>` +
+      `<label class="chk">完成 <input type="number" class="inp" data-f="pct" min="0" max="100" step="5" style="width:4.5em" value="${esc(pct)}">%</label></div>` +
+      `<div data-st="${esc(n)}"></div></div>`;
+  }).join("");
+  $("actList").querySelectorAll("[data-n]").forEach(row => {
+    const n = row.dataset.n;
+    row.querySelectorAll("input[data-f]").forEach(inp => inp.onchange = () => {
+      const m = actSaved(), a = m[n] || {};
+      const f = inp.dataset.f;
+      if (f === "pct") { const v = inp.value.trim() === "" ? "" : Math.min(100, Math.max(0, Math.round(+inp.value || 0))); a.pct = v; inp.value = v; }
+      else a[f] = inp.value;
+      if (f === "end" && a.end) { a.pct = 100; row.querySelector("[data-f=pct]").value = 100; if (!a.start) log("提醒：已填完工日，請也補上實際開工日"); }
+      if (f === "pct" && a.pct !== "" && +a.pct < 100 && a.end) { a.end = ""; row.querySelector("[data-f=end]").value = ""; }
+      m[n] = a; actStore(m); actStatusCells();
+    });
+  });
+  actStatusCells();
+}
+async function actShow(kind) {
+  if (!seq.layers.length) await seqLoad();
+  if (!seq.steps.length) return;
+  seqStop();
+  const D = actDay(), env = $("seqEnv").checked, sch = schSaved(), ev = {};
+  seq.steps.forEach(n => ev[n] = actEval(n, D));
+  const on = n => {
+    const e = ev[n], r = sch[n] || {};
+    if (kind === "plan") return !r.start || r.start <= D;
+    if (kind === "real") return e.started;
+    return e.late;
+  };
+  await seqApply(x => {
+    const g = seq.map[x.name];
+    if (g === "always") return true;
+    if (g === "env") return env;
+    if (g === "hide") return false;
+    return on(g);
+  });
+  const shown = seq.steps.filter(on).length;
+  $("actMsg").textContent = ({ plan: "計畫進度", real: "實際進度", late: "落後工項" })[kind] + `（${D}）：顯示 ${shown} / ${seq.steps.length} 個工項的圖層。`;
+}
+$("actBox").addEventListener("toggle", () => { if ($("actBox").open) actRender(); });
+$("actDate").onchange = () => actStatusCells();
+$("btnActToday").onclick = () => { $("actDate").value = todayIso(); actStatusCells(); };
+$("btnActPlan").onclick = guard(() => actShow("plan"));
+$("btnActReal").onclick = guard(() => actShow("real"));
+$("btnActLate").onclick = guard(() => actShow("late"));
+$("btnActClear").onclick = guard(async () => {
+  const btn = $("btnActClear");
+  if (btn.dataset.sure !== "1") {
+    btn.dataset.sure = "1"; btn.textContent = "再按一次確定清除";
+    setTimeout(() => { btn.dataset.sure = ""; btn.textContent = "清除實際進度"; }, 4000);
+    return;
+  }
+  btn.dataset.sure = ""; btn.textContent = "清除實際進度";
+  try { localStorage.removeItem(actKey()); } catch (e) {}
+  actRender();
+  $("actMsg").textContent = "已清除這個模型的實際進度。";
+});
+$("btnActCsv").onclick = guard(async () => {
+  if (!seq.layers.length) await seqLoad();
+  if (!seq.steps.length) { $("actMsg").textContent = "沒有工項可匯出。"; return; }
+  const D = actDay(), sch = schSaved(), act = actSaved();
+  const rows = [["工項名稱", "預定開工", "預定完工", "計畫完成%", "實際開工", "實際完工", "實際完成%", "狀態", "統計日期"]].concat(seq.steps.map(n => {
+    const r = sch[n] || {}, a = act[n] || {}, e = actEval(n, D);
+    return [n, r.start || "", r.end || "", e.plan === null ? "" : e.plan, a.start || "", a.end || "", e.pct, e.st, D];
+  })).map(r => r.map(schSafe));
+  const csv = rows.map(r => r.map(v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "計畫對實際.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $("actMsg").textContent = `已匯出 ${rows.length - 1} 個工項（統計日期 ${D}）。`;
+});
+
+// ---- 巡檢（路線站點＋查驗清單）----
+// 站點 = 鏡頭 + 圖層顯示 + 檢查項目。資料依模型組合記在這台電腦；不合格項目轉成「問題」。
+const INSP_TEMPLATES = {
+  "結構": ["鋼筋間距與保護層符合圖面", "模板尺寸、垂直度與支撐", "混凝土表面無蜂窩、冷縫", "預埋件與開孔位置", "柱樑尺寸與軸線位置"],
+  "防水": ["防水層連續、無破損", "轉角與管根收邊", "泛水高度符合圖面", "排水坡度與落水頭", "試水無滲漏"],
+  "機電": ["管線路徑與圖面一致", "支撐間距與固定", "穿牆套管與防火填塞", "設備位置與維修空間", "標示與色別"],
+  "裝修": ["牆面平整與垂直", "地坪高程與坡度", "門窗尺寸與開關", "天花高度與開孔", "成品保護"],
+  "安全衛生": ["開口與邊緣防護", "臨時照明與動線", "護欄與安全網", "消防器材配置", "堆放物整齊、不阻擋通道"]
+};
+const INSP_R = { ok: "合格", ng: "不合格", na: "不適用", "": "未檢" };
+let insp = { key: null, stops: [], records: [], run: null, editing: null, busy: false };
+const inspSave = () => { try { localStorage.setItem(insp.key, JSON.stringify({ stops: insp.stops, records: insp.records, run: insp.run })); } catch (e) {} };
+const inspMsg = t => { $("inspMsg").textContent = t; };
+async function inspInit() {
+  const key = "vide.insp." + (await loadedModels()).map(m => m.id).sort().join(",");
+  if (insp.key === key) return;
+  insp.key = key; insp.editing = null;
+  let d = {}; try { d = JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) {}
+  insp.stops = d.stops || []; insp.records = d.records || []; insp.run = d.run || null;
+  inspRender();
+}
+async function inspSnapshot() {
+  const vis = {};
+  for (const m of await loadedModels()) (await API.viewer.getLayers(m.id)).forEach(l => { vis[l.name || l.id] = l.visible !== false; });
+  return { cam: await API.viewer.getCamera(), vis };
+}
+async function inspGo(stop) {
+  for (const m of await loadedModels()) {
+    const arr = (await API.viewer.getLayers(m.id)).filter(l => (l.name || l.id) in stop.vis).map(l => Object.assign({}, l, { visible: stop.vis[l.name || l.id] }));
+    if (arr.length) await API.viewer.setLayersVisibility(m.id, arr);
+  }
+  await API.viewer.setCamera(stop.cam, { animationTime: 600 });
+}
+const inspFloor = name => { const m = /F0*(\d{1,3})/i.exec(name) || /(\d{1,3})\s*F/i.exec(name); return m ? +m[1] : 0; };
+const inspRes = (run, s) => {
+  const rs = run.res[s.id] || (run.res[s.id] = []);
+  while (rs.length < s.items.length) rs.push({ r: "", note: "", grade: "B", issued: false });
+  return rs;
+};
+
+function inspRender() {
+  const L = $("stList");
+  L.innerHTML = insp.stops.length ? "" : '<span class="muted">尚無站點。</span>';
+  insp.stops.forEach((s, i) => {
+    const d = document.createElement("div"); d.className = "issue";
+    d.innerHTML = `<b>${i + 1}. ${esc(s.name)}</b> <span class="muted">（${s.items.length} 項）</span>${s.sheet ? ` <span class="tag">圖 ${esc(s.sheet)}</span>` : ""}<div class="stbtns muted"><a data-go>前往</a> ｜ <a data-up>上移</a> ｜ <a data-dn>下移</a> ｜ <a data-ed>編輯</a> ｜ <a data-x style="color:var(--bad)">刪除</a></div>`;
+    d.querySelector("[data-go]").onclick = guard(() => inspGo(s));
+    d.querySelector("[data-up]").onclick = () => { if (i) { [insp.stops[i - 1], insp.stops[i]] = [insp.stops[i], insp.stops[i - 1]]; inspSave(); inspRender(); } };
+    d.querySelector("[data-dn]").onclick = () => { if (i < insp.stops.length - 1) { [insp.stops[i + 1], insp.stops[i]] = [insp.stops[i], insp.stops[i + 1]]; inspSave(); inspRender(); } };
+    d.querySelector("[data-ed]").onclick = () => {
+      insp.editing = s.id; $("stName").value = s.name; $("stSheet").value = s.sheet || ""; $("stItems").value = s.items.join("\n");
+      $("btnStopSave").textContent = "儲存修改"; $("btnStopCancel").style.display = ""; $("stRecapWrap").style.display = ""; $("stRecap").checked = false;
+      $("inspSetup").open = true;
+    };
+    const del = d.querySelector("[data-x]");
+    del.onclick = () => {
+      if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "再按一次確認刪除"; return; }
+      insp.stops.splice(i, 1); inspSave(); inspRender();
+    };
+    L.appendChild(d);
+  });
+  const count = (rec, k) => rec.stops.reduce((n, st) => n + st.items.filter(x => x.r === k).length, 0);
+  $("inspRecs").innerHTML = insp.records.length
+    ? insp.records.slice().reverse().map(r => `<div class="issue"><b>${esc(r.date)}</b> ${esc(r.who || "")}<div class="muted">合格 ${count(r, "ok")}　不合格 ${count(r, "ng")}　不適用 ${count(r, "na")}　未檢 ${count(r, "")}　（${r.stops.length} 站）</div></div>`).join("")
+    : '<span class="muted">尚無紀錄。</span>';
+  inspRenderRun();
+}
+
+function inspRenderRun() {
+  const box = $("inspRun"), run = insp.run;
+  if (!run) {
+    box.innerHTML = `<div class="row"><input id="inspWho" class="inp" placeholder="巡檢人" style="flex:1;min-width:6em" value="${esc(localStorage.getItem("vide.insp.who") || "")}"><button class="act" id="btnInspStart">開始巡檢</button></div>` +
+      `<div class="muted">${insp.stops.length ? `共 ${insp.stops.length} 站，依序前往並逐項查驗。` : "請先在下方「路線與清單設定」新增站點。"}</div>`;
+    $("btnInspStart").onclick = guard(inspStart);
+    return;
+  }
+  run.at = Math.min(run.at, insp.stops.length - 1);
+  const s = insp.stops[run.at];
+  if (!s) { insp.run = null; inspSave(); return inspRenderRun(); }
+  const rs = inspRes(run, s);
+  const last = run.at === insp.stops.length - 1;
+  box.innerHTML = `<div style="font-weight:600;margin-bottom:6px">第 ${run.at + 1} / ${insp.stops.length} 站：${esc(s.name)}</div>` +
+    s.items.map((it, i) => {
+      const r = rs[i];
+      const radio = (v, t) => `<label class="chk" style="margin-right:10px"><input type="radio" name="ir${i}" value="${v}" ${r.r === v ? "checked" : ""}> ${t}</label>`;
+      return `<div class="issue" data-i="${i}"><div>${i + 1}. ${esc(it)}${r.issued ? ' <span class="tag">已建立問題</span>' : ""}</div>` +
+        `<div class="row" style="margin:4px 0 0">${radio("ok", "合格")}${radio("ng", "不合格")}${radio("na", "不適用")}</div>` +
+        (r.r === "ng" ? `<div class="row" style="margin:4px 0 0"><select class="inp" data-grade><option value="A" ${r.grade === "A" ? "selected" : ""}>A 需設計判斷</option><option value="B" ${r.grade === "B" ? "selected" : ""}>B 現場可處理</option><option value="C" ${r.grade === "C" ? "selected" : ""}>C 僅記錄</option></select><input class="inp" data-note placeholder="說明（選填）" style="flex:1;min-width:6em" value="${esc(r.note)}"></div>` : "") + `</div>`;
+    }).join("") +
+    `<div class="row" style="margin-top:8px"><button class="act" id="btnInspPrev">◀ 上一站</button><button class="act" id="btnInspGo">回到此站畫面</button>${s.sheet ? `<button class="act" id="btnInspSheet">開啟圖紙 ${esc(s.sheet)}</button>` : ""}</div>` +
+    `<div class="row"><button class="act" id="btnInspNext">${last ? "完成此站並結束" : "完成此站並下一站 ▶"}</button><button class="act" id="btnInspEnd">結束巡檢</button></div>`;
+  box.querySelectorAll("[data-i]").forEach(row => {
+    const i = +row.dataset.i;
+    row.querySelectorAll("input[type=radio]").forEach(rd => rd.onchange = () => { rs[i].r = rd.value; inspSave(); inspRenderRun(); });
+    const g = row.querySelector("[data-grade]"), n = row.querySelector("[data-note]");
+    if (g) g.onchange = () => { rs[i].grade = g.value; inspSave(); };
+    if (n) n.oninput = () => { rs[i].note = n.value; inspSave(); };
+  });
+  $("btnInspPrev").onclick = guard(async () => { if (run.at > 0) { run.at--; inspSave(); inspRenderRun(); await inspGo(insp.stops[run.at]); } });
+  $("btnInspGo").onclick = guard(() => inspGo(s));
+  if ($("btnInspSheet")) $("btnInspSheet").onclick = guard(() => openSheet(s.sheet));
+  $("btnInspNext").onclick = guard(() => inspFinishStop(false));
+  $("btnInspEnd").onclick = guard(() => inspFinishStop(true));
+}
+
+async function inspStart() {
+  await inspInit();
+  if (!insp.stops.length) return inspMsg("請先新增站點。");
+  const who = ($("inspWho").value || "").trim();
+  try { localStorage.setItem("vide.insp.who", who); } catch (e) {}
+  insp.run = { who, date: today(), at: 0, res: {} };
+  inspSave(); inspMsg(""); inspRenderRun();
+  await inspGo(insp.stops[0]);
+}
+
+// 完成目前站點：把不合格且尚未建立的項目轉成問題（視角），再前進或結束
+async function inspFinishStop(end) {
+  if (insp.busy) return;
+  insp.busy = true;
+  try {
+    const run = insp.run, s = insp.stops[run.at], rs = inspRes(run, s);
+    const todo = s.items.map((it, i) => [it, rs[i]]).filter(([, r]) => r.r === "ng" && !r.issued);
+    let made = 0;
+    if (todo.length) {
+      await inspGo(s);
+      for (const [it, r] of todo) {
+        const note = [r.note, `巡檢：${run.who || "未填"} ${run.date}`].filter(Boolean).join(" ");
+        await API.view.createView({ name: issueName(inspFloor(s.name), "中", "未處理", r.grade, `${s.name}：${it}`), description: buildDesc(note, "", "", null, s.sheet) });
+        r.issued = true; made++; inspSave();
+        inspMsg(`已建立 ${made} / ${todo.length} 筆問題…`);
+      }
+    }
+    const open = rs.filter(r => !r.r).length;
+    const note = (made ? `本站建立 ${made} 筆問題。` : "") + (open ? `本站有 ${open} 項未檢。` : "");
+    if (end || run.at >= insp.stops.length - 1) {
+      inspFinalize();
+      inspMsg(`巡檢完成，紀錄已存。${note}${made ? "\n問題可到「問題」分頁查看。" : ""}`);
+    } else {
+      run.at++; inspSave(); inspRenderRun();
+      inspMsg(note);
+      await inspGo(insp.stops[run.at]);
+    }
+  } finally { insp.busy = false; }
+}
+function inspFinalize() {
+  const run = insp.run;
+  const stops = insp.stops.filter(s => run.res[s.id]).map(s => {
+    const rs = inspRes(run, s);
+    return { name: s.name, sheet: s.sheet || "", items: s.items.map((it, i) => ({ item: it, r: rs[i].r, note: rs[i].note, grade: rs[i].r === "ng" ? rs[i].grade : "", issued: !!rs[i].issued })) };
+  });
+  insp.records.push({ date: run.date, who: run.who, stops });
+  if (insp.records.length > 50) insp.records.shift();
+  insp.run = null; inspSave(); inspRender();
+}
+
+$("stTpl").innerHTML += Object.keys(INSP_TEMPLATES).map(k => `<option>${k}</option>`).join("");
+$("stTpl").onchange = () => { const t = INSP_TEMPLATES[$("stTpl").value]; if (t) $("stItems").value = t.join("\n"); $("stTpl").value = ""; };
+function inspResetForm() {
+  insp.editing = null; $("stName").value = ""; $("stItems").value = ""; $("stSheet").value = "";
+  $("btnStopSave").textContent = "新增站點"; $("btnStopCancel").style.display = "none"; $("stRecapWrap").style.display = "none";
+}
+$("btnStopCancel").onclick = inspResetForm;
+$("btnStopSave").onclick = guard(async () => {
+  await inspInit();
+  const name = $("stName").value.trim(), items = $("stItems").value.split("\n").map(x => x.trim()).filter(Boolean);
+  if (!name) return inspMsg("請輸入站點名稱。");
+  if (!items.length) return inspMsg("請輸入至少一個檢查項目，或先套用範本。");
+  const cur = insp.stops.find(x => x.id === insp.editing);
+  if (cur) {
+    cur.name = name; cur.items = items; cur.sheet = $("stSheet").value;
+    if ($("stRecap").checked) Object.assign(cur, await inspSnapshot());
+    inspMsg(`已更新站點：${name}`);
+  } else {
+    insp.stops.push(Object.assign({ id: "s" + Date.now().toString(36), name, items, sheet: $("stSheet").value }, await inspSnapshot()));
+    inspMsg(`已新增站點：${name}（共 ${insp.stops.length} 站）`);
+  }
+  inspSave(); inspResetForm(); inspRender();
+});
+$("btnInspExport").onclick = guard(async () => {
+  await inspInit();
+  const rows = [["日期", "巡檢人", "站點", "圖號", "檢查項目", "結果", "分級", "說明", "已建問題"]];
+  insp.records.forEach(r => r.stops.forEach(st => st.items.forEach(x => rows.push([r.date, r.who || "", st.name, st.sheet || "", x.item, INSP_R[x.r], x.grade, x.note, x.issued ? "是" : ""]))));
+  if (rows.length === 1) return inspMsg("還沒有巡檢紀錄。");
+  const safe = rows.map(r => r.map(schSafe));
+  const csv = safe.map(r => r.map(v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "巡檢紀錄.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $("inspText").value = safe.map(r => r.join("\t")).join("\n");
+  inspMsg(`已匯出 ${rows.length - 1} 列。若沒有下載，可全選下方文字框貼到 Excel。`);
+});
+$("btnInspClear").onclick = guard(async () => {
+  await inspInit();
+  const b = $("btnInspClear");
+  if (b.dataset.arm !== "1") { b.dataset.arm = "1"; b.textContent = "再按一次確認清除"; return; }
+  b.dataset.arm = ""; b.textContent = "清除全部紀錄";
+  insp.records = []; inspSave(); inspRender();
+});
+// 切到「巡檢」分頁時才讀取（需要已載入模型）
+document.querySelector('#tabs button[data-t="insp"]').addEventListener("click", guard(inspInit));
+
+// ---- 圖紙對照 ----
+let sheets = [], sheetsKey = null;
+const sheetOk = u => { try { const x = new URL(u); return x.protocol === "https:" && /(^|\.)trimble\.com$/i.test(x.hostname); } catch (e) { return false; } };
+async function sheetsLoad() {
+  if (!curProject) curProject = await API.project.getProject();
+  const key = "vide.sheets." + curProject.id;
+  if (key !== sheetsKey) {
+    sheetsKey = key;
+    try { sheets = JSON.parse(localStorage.getItem(key) || "[]"); } catch (e) { sheets = []; }
+  }
+  sheetsRender();
+}
+const sheetsSave = () => { try { localStorage.setItem(sheetsKey, JSON.stringify(sheets)); } catch (e) {} };
+function sheetsRender() {
+  document.querySelectorAll(".sheetSel").forEach(sel => {
+    const keep = sel.value, first = sel.options[0].outerHTML;
+    sel.innerHTML = first + sheets.map(x => `<option value="${esc(x.no)}">${esc(x.no)}${x.name ? " " + esc(x.name) : ""}</option>`).join("");
+    sel.value = keep;
+  });
+  const L = $("shList");
+  L.innerHTML = sheets.length ? "" : '<span class="muted">尚未加入圖紙。</span>';
+  sheets.forEach((x, i) => {
+    const d = document.createElement("div"); d.className = "issue";
+    d.innerHTML = `<b>${esc(x.no)}</b> ${esc(x.name || "")}<div class="stbtns muted"><a data-o>開啟</a> ｜ <a data-x style="color:var(--bad)">刪除</a></div>`;
+    d.querySelector("[data-o]").onclick = guard(() => openSheet(x.no));
+    const del = d.querySelector("[data-x]");
+    del.onclick = () => {
+      if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "再按一次確認刪除"; return; }
+      sheets.splice(i, 1); sheetsSave(); sheetsRender();
+    };
+    L.appendChild(d);
+  });
+}
+async function openSheet(no) {
+  await sheetsLoad();
+  const x = sheets.find(s => s.no === no);
+  if (!x) return log("圖紙", no, "尚未登錄連結，請到「圖紙」分頁加入。");
+  const w = window.open(x.url, "_blank", "noopener");
+  if (!w) {
+    try { await navigator.clipboard.writeText(x.url); log("瀏覽器擋下了新視窗，連結已複製，請貼到新分頁開啟：", x.no); }
+    catch (e) { log("瀏覽器擋下了新視窗，請手動開啟：", x.url); }
+  }
+}
+$("btnSheetAdd").onclick = guard(async () => {
+  await sheetsLoad();
+  const no = $("shNo").value.trim(), name = $("shName").value.trim(), url = $("shUrl").value.trim();
+  const m = t => { $("shMsg").textContent = t; };
+  if (!no) return m("請輸入圖號。");
+  if (/[⟦⟧]/.test(no)) return m("圖號不能含 ⟦ ⟧。");
+  if (!sheetOk(url)) return m("連結必須是 https 的 trimble.com 網址（從 Connect 網址列複製）。");
+  if (sheets.some(s => s.no === no)) return m("圖號已存在，請先刪除舊的再加入。");
+  sheets.push({ no, name, url }); sheetsSave();
+  $("shNo").value = ""; $("shName").value = ""; $("shUrl").value = "";
+  m(`已加入圖紙：${no}（共 ${sheets.length} 張）`); sheetsRender();
+});
+["sheets", "issues", "insp"].forEach(t => document.querySelector(`#tabs button[data-t="${t}"]`).addEventListener("click", guard(sheetsLoad)));
+
+// ---- 屬性 ----
+async function selectedObjects() {
+  const sel = await API.viewer.getSelection();
+  const list = Array.isArray(sel) ? sel : (sel && sel.selection) || [];
+  return list.filter(s => s && s.modelId && (s.objectRuntimeIds || s.entityIds || []).length);
+}
+$("btnSel").onclick = guard(async () => {
+  const sel = await selectedObjects();
+  if (!sel.length) { $("props").textContent = "沒有選取任何物件。"; return; }
+  let html = "";
+  for (const s of sel) {
+    const ids = s.objectRuntimeIds || s.entityIds;
+    const props = await API.viewer.getObjectProperties(s.modelId, ids.slice(0, 5));
+    props.forEach((p, i) => { html += `<h3>物件 ${esc(ids[i])}</h3>` + rowsToTable(flatten(p)); });
+    if (ids.length > 5) html += `<p class="muted">共 ${ids.length} 個，僅顯示前 5 個。</p>`;
+  }
+  $("props").innerHTML = html;
+});
+$("btnIso").onclick = guard(async () => {
+  const sel = await selectedObjects();
+  if (!sel.length) return log("沒有選取物件");
+  await API.viewer.isolateEntities(sel.map(s => ({ modelId: s.modelId, entityIds: s.objectRuntimeIds || s.entityIds })));
+});
+$("btnFocus").onclick = guard(async () => { await API.viewer.setCamera({ selected: true }); });
+
+// ---- 視角 ----
+$("btnTop").onclick = guard(async () => { await API.viewer.setCamera("top"); });
+$("btnFront").onclick = guard(async () => { await API.viewer.setCamera("front"); });
+$("btnSnap").onclick = guard(async () => {
+  const url = await API.viewer.getSnapshot();
+  $("snap").innerHTML = `<img class="snap" src="${url}" alt="snapshot">`;
+});
+async function listViews() {
+  const views = await API.view.getViews();
+  const box = $("views"); box.innerHTML = views.length ? "" : "專案裡還沒有視角";
+  views.forEach(v => {
+    const a = document.createElement("div");
+    a.innerHTML = `<a href="#" style="color:var(--brand)">${esc(v.name || v.id)}</a>`;
+    a.firstChild.onclick = guard(async e => { e.preventDefault(); await API.view.selectView(v.id); });
+    box.appendChild(a);
+  });
+}
+$("btnViews").onclick = guard(listViews);
+$("btnNewView").onclick = guard(async () => {
+  const name = "VIDE " + new Date().toLocaleString("zh-TW", { hour12: false });
+  await API.view.createView({ name });
+  log("created view:", name);
+  await listViews();
+});
+
+main();
+</script>
+<script src="bid.js?v=3"></script>
+</body>
+</html>
