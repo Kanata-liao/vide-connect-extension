@@ -55,6 +55,7 @@
   <button data-t="seq">工序</button>
   <button data-t="issues">問題</button>
   <button data-t="insp">巡檢</button>
+  <button data-t="sheets">圖紙</button>
   <button data-t="model">模型</button>
   <button data-t="props">屬性</button>
   <button data-t="views">視角</button>
@@ -168,6 +169,9 @@
     <select id="iGrade" class="inp" style="width:100%"><option value="">分級：之後再定</option><option value="A">A 需設計判斷</option><option value="B" selected>B 現場可處理</option><option value="C">C 僅記錄</option></select>
   </div>
   <div class="row">
+    <select id="iSheet" class="inp sheetSel" style="width:100%"><option value="">圖號：無</option></select>
+  </div>
+  <div class="row">
     <input id="iOwner" class="inp" placeholder="責任人（選填）" style="flex:1;min-width:6em">
     <input id="iDue" type="date" class="inp" title="期限（選填）">
   </div>
@@ -196,6 +200,9 @@
     <div class="muted" style="margin:6px 0">先把畫面調到要巡的位置（鏡頭、圖層），再按「新增站點」。站點會記下當時的鏡頭與圖層顯示。</div>
     <input id="stName" class="inp" style="width:100%;margin-bottom:6px" placeholder="站點名稱（例：F3 東側走廊；含 F3 會對應樓層）">
     <div class="row">
+      <select id="stSheet" class="inp sheetSel" style="width:100%"><option value="">對應圖號：無</option></select>
+    </div>
+    <div class="row">
       <select id="stTpl" class="inp"><option value="">套用範本…</option></select>
     </div>
     <textarea id="stItems" class="inp" style="width:100%;margin-bottom:6px" rows="5" placeholder="檢查項目，一行一項"></textarea>
@@ -214,6 +221,19 @@
     </div>
     <textarea id="inspText" class="inp" rows="3" style="width:100%;box-sizing:border-box" placeholder="匯出後內容會出現在這裡，可全選貼到 Excel"></textarea>
   </details>
+</section>
+
+<section id="t-sheets">
+  <h3 style="margin-top:0">圖紙對照</h3>
+  <div class="muted" style="margin-bottom:6px">把圖號和 Connect 的圖檔連結對起來。在 Connect 檔案頁開啟該圖（PDF、DWG 皆可），複製網址列貼到下方。問題與巡檢站點可指定圖號，之後一鍵開圖。</div>
+  <div class="row">
+    <input id="shNo" class="inp" placeholder="圖號（例：A-101）" style="width:8em">
+    <input id="shName" class="inp" placeholder="圖名（選填）" style="flex:1;min-width:6em">
+  </div>
+  <input id="shUrl" class="inp" style="width:100%;margin-bottom:6px" placeholder="Connect 圖檔連結（https://web.connect.trimble.com/…）">
+  <div class="row"><button class="act" id="btnSheetAdd">加入圖紙</button></div>
+  <div id="shMsg" class="muted" style="margin-bottom:6px"></div>
+  <div id="shList" class="box" style="max-height:300px"></div>
 </section>
 
 <section id="t-model">
@@ -454,12 +474,13 @@ const STATUSES = ["未處理", "處理中", "已結案"];
 const GRADES = { A: "需設計判斷", B: "現場可處理", C: "僅記錄" };
 const issueName = (floor, pri, status, grade, title) => `[問題][F${String(floor).padStart(2, "0")}][${pri}][${status}]${grade ? `[${grade}]` : ""} ${title}`;
 const fl2 = n => +n ? "F" + String(n).padStart(2, "0") : "全區";
+const SHEET_RE = /⟦圖:([^⟧]*)⟧/;
 const OWNER_RE = /⟦責任人:([^⟧]*)⟧/, DUE_RE = /⟦期限:(\d{4}-\d{2}-\d{2})⟧/;
-const buildDesc = (note, owner, due, todo) => [note || "", owner ? `⟦責任人:${owner.replace(/[⟦⟧]/g, "")}⟧` : "", due ? `⟦期限:${due}⟧` : "", todo ? `⟦todo:${todo}⟧` : ""].filter(Boolean).join(" ");
+const buildDesc = (note, owner, due, todo, sheet) => [note || "", sheet ? `⟦圖:${String(sheet).replace(/[⟦⟧]/g, "")}⟧` : "", owner ? `⟦責任人:${owner.replace(/[⟦⟧]/g, "")}⟧` : "", due ? `⟦期限:${due}⟧` : "", todo ? `⟦todo:${todo}⟧` : ""].filter(Boolean).join(" ");
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const saveIssue = (i, c = {}) => {
   const x = Object.assign({}, i, c);
-  return API.view.updateView({ id: i.v.id, name: issueName(x.floor, x.pri, x.status, x.grade, x.title), description: buildDesc(x.note, x.owner, x.due, x.todo) || " " });
+  return API.view.updateView({ id: i.v.id, name: issueName(x.floor, x.pri, x.status, x.grade, x.title), description: buildDesc(x.note, x.owner, x.due, x.todo, x.sheet) || " " });
 };
 function fillFloorSelects() {
   const ns = floorData.map(f => f.n);
@@ -490,10 +511,10 @@ async function listIssues() {
     if (!m) return null;
     let d = v.description || "";
     const pick = re => { const hit = re.exec(d); d = d.replace(re, ""); return hit ? hit[1] : ""; };
-    const todo = pick(TODO_RE) || null, owner = pick(OWNER_RE), due = pick(DUE_RE);
+    const todo = pick(TODO_RE) || null, owner = pick(OWNER_RE), due = pick(DUE_RE), sheet = pick(SHEET_RE);
     d = d.trim();
     // Connect 在說明為空時會把名稱填進說明欄，這裡視為「無說明」
-    const i = { v, todo, owner, due, note: d.startsWith("[問題]") ? "" : d, floor: +m[1], pri: m[2], status: m[3] || "未處理", grade: m[4] || "", title: m[5] };
+    const i = { v, todo, owner, due, sheet, note: d.startsWith("[問題]") ? "" : d, floor: +m[1], pri: m[2], status: m[3] || "未處理", grade: m[4] || "", title: m[5] };
     i.over = !!due && due < now && i.status !== "已結案";
     return i;
   }).filter(Boolean);
@@ -511,13 +532,14 @@ async function listIssues() {
   const box = $("issues"); box.innerHTML = items.length ? "" : "沒有符合的問題";
   items.forEach(i => {
     const d = document.createElement("div"); d.className = "issue";
-    d.innerHTML = `<span class="tag gr-${i.grade}" title="${esc(GRADES[i.grade] || "")}">${i.grade ? i.grade + " " + GRADES[i.grade] : "未分級"}</span><span class="tag ${i.pri === "高" ? "hi" : ""}">${esc(i.pri)}</span><span class="tag">${fl2(i.floor)}</span><span class="tag st st-${STATUSES.indexOf(i.status)}">${esc(i.status)}</span>${i.todo ? '<span class="tag" title="已同步為 Connect 待辦">待辦</span>' : ""}<a data-go="1">${esc(i.title)}</a>` +
+    d.innerHTML = `<span class="tag gr-${i.grade}" title="${esc(GRADES[i.grade] || "")}">${i.grade ? i.grade + " " + GRADES[i.grade] : "未分級"}</span><span class="tag ${i.pri === "高" ? "hi" : ""}">${esc(i.pri)}</span><span class="tag">${fl2(i.floor)}</span><span class="tag st st-${STATUSES.indexOf(i.status)}">${esc(i.status)}</span>${i.todo ? '<span class="tag" title="已同步為 Connect 待辦">待辦</span>' : ""}${i.sheet ? `<a class="tag" data-sheet="${esc(i.sheet)}" title="開啟圖紙">圖 ${esc(i.sheet)}</a>` : ""}<a data-go="1">${esc(i.title)}</a>` +
       (i.note ? `<div class="muted">${esc(i.note)}</div>` : "") +
       `<div class="muted">責任人：${esc(i.owner || "未指派")}　期限：<span class="${i.over ? "over" : ""}">${esc(i.due || "未定")}${i.over ? "（逾期）" : ""}</span></div>` +
       `<div class="stbtns muted">狀態：` + STATUSES.filter(x => x !== i.status).map(x => `<a data-s="${x}" style="font-weight:400">${x}</a>`).join(" ｜ ") +
       `　分級：` + Object.keys(GRADES).filter(g => g !== i.grade).map(g => `<a data-g="${g}" style="font-weight:400" title="${GRADES[g]}">${g}</a>`).join(" ｜ ") +
       `　<a data-e="1" style="font-weight:400">指派</a>　<a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>` +
       `<div class="row" data-form="1" style="display:none;margin:4px 0 0"><input class="inp" data-owner placeholder="責任人" style="flex:1;min-width:6em" value="${esc(i.owner)}"><input type="date" class="inp" data-due value="${esc(i.due)}"><button class="act" data-save>儲存</button></div>`;
+    d.querySelectorAll("a[data-sheet]").forEach(el => el.onclick = guard(() => openSheet(el.dataset.sheet)));
     d.querySelectorAll("a[data-s]").forEach(el => el.onclick = guard(async () => {
       await saveIssue(i, { status: el.dataset.s });
       if (i.todo) { try { await tc("PUT", `/todos/${i.todo}`, { status: TODO_ST[el.dataset.s] }); log("待辦狀態已同步"); } catch (e) { log("待辦同步失敗：", String(e)); } }
@@ -575,7 +597,7 @@ $("btnIssueAdd").onclick = guard(async () => {
       todoId = t.id; log("已建立待辦：", todoId);
     } catch (e) { log("待辦建立失敗（問題仍會建立）：", String(e)); }
   }
-  await API.view.createView({ name: issueName(floor, $("iPri").value, "未處理", grade, title), description: buildDesc(note, owner, due, todoId) });
+  await API.view.createView({ name: issueName(floor, $("iPri").value, "未處理", grade, title), description: buildDesc(note, owner, due, todoId, $("iSheet").value) });
   $("iTitle").value = ""; $("iNote").value = ""; $("iOwner").value = ""; $("iDue").value = "";
   log("已建立問題：", fl2(floor), title);
   await listIssues();
@@ -898,12 +920,12 @@ function inspRender() {
   L.innerHTML = insp.stops.length ? "" : '<span class="muted">尚無站點。</span>';
   insp.stops.forEach((s, i) => {
     const d = document.createElement("div"); d.className = "issue";
-    d.innerHTML = `<b>${i + 1}. ${esc(s.name)}</b> <span class="muted">（${s.items.length} 項）</span><div class="stbtns muted"><a data-go>前往</a> ｜ <a data-up>上移</a> ｜ <a data-dn>下移</a> ｜ <a data-ed>編輯</a> ｜ <a data-x style="color:var(--bad)">刪除</a></div>`;
+    d.innerHTML = `<b>${i + 1}. ${esc(s.name)}</b> <span class="muted">（${s.items.length} 項）</span>${s.sheet ? ` <span class="tag">圖 ${esc(s.sheet)}</span>` : ""}<div class="stbtns muted"><a data-go>前往</a> ｜ <a data-up>上移</a> ｜ <a data-dn>下移</a> ｜ <a data-ed>編輯</a> ｜ <a data-x style="color:var(--bad)">刪除</a></div>`;
     d.querySelector("[data-go]").onclick = guard(() => inspGo(s));
     d.querySelector("[data-up]").onclick = () => { if (i) { [insp.stops[i - 1], insp.stops[i]] = [insp.stops[i], insp.stops[i - 1]]; inspSave(); inspRender(); } };
     d.querySelector("[data-dn]").onclick = () => { if (i < insp.stops.length - 1) { [insp.stops[i + 1], insp.stops[i]] = [insp.stops[i], insp.stops[i + 1]]; inspSave(); inspRender(); } };
     d.querySelector("[data-ed]").onclick = () => {
-      insp.editing = s.id; $("stName").value = s.name; $("stItems").value = s.items.join("\n");
+      insp.editing = s.id; $("stName").value = s.name; $("stSheet").value = s.sheet || ""; $("stItems").value = s.items.join("\n");
       $("btnStopSave").textContent = "儲存修改"; $("btnStopCancel").style.display = ""; $("stRecapWrap").style.display = ""; $("stRecap").checked = false;
       $("inspSetup").open = true;
     };
@@ -942,7 +964,7 @@ function inspRenderRun() {
         `<div class="row" style="margin:4px 0 0">${radio("ok", "合格")}${radio("ng", "不合格")}${radio("na", "不適用")}</div>` +
         (r.r === "ng" ? `<div class="row" style="margin:4px 0 0"><select class="inp" data-grade><option value="A" ${r.grade === "A" ? "selected" : ""}>A 需設計判斷</option><option value="B" ${r.grade === "B" ? "selected" : ""}>B 現場可處理</option><option value="C" ${r.grade === "C" ? "selected" : ""}>C 僅記錄</option></select><input class="inp" data-note placeholder="說明（選填）" style="flex:1;min-width:6em" value="${esc(r.note)}"></div>` : "") + `</div>`;
     }).join("") +
-    `<div class="row" style="margin-top:8px"><button class="act" id="btnInspPrev">◀ 上一站</button><button class="act" id="btnInspGo">回到此站畫面</button></div>` +
+    `<div class="row" style="margin-top:8px"><button class="act" id="btnInspPrev">◀ 上一站</button><button class="act" id="btnInspGo">回到此站畫面</button>${s.sheet ? `<button class="act" id="btnInspSheet">開啟圖紙 ${esc(s.sheet)}</button>` : ""}</div>` +
     `<div class="row"><button class="act" id="btnInspNext">${last ? "完成此站並結束" : "完成此站並下一站 ▶"}</button><button class="act" id="btnInspEnd">結束巡檢</button></div>`;
   box.querySelectorAll("[data-i]").forEach(row => {
     const i = +row.dataset.i;
@@ -953,6 +975,7 @@ function inspRenderRun() {
   });
   $("btnInspPrev").onclick = guard(async () => { if (run.at > 0) { run.at--; inspSave(); inspRenderRun(); await inspGo(insp.stops[run.at]); } });
   $("btnInspGo").onclick = guard(() => inspGo(s));
+  if ($("btnInspSheet")) $("btnInspSheet").onclick = guard(() => openSheet(s.sheet));
   $("btnInspNext").onclick = guard(() => inspFinishStop(false));
   $("btnInspEnd").onclick = guard(() => inspFinishStop(true));
 }
@@ -979,7 +1002,7 @@ async function inspFinishStop(end) {
       await inspGo(s);
       for (const [it, r] of todo) {
         const note = [r.note, `巡檢：${run.who || "未填"} ${run.date}`].filter(Boolean).join(" ");
-        await API.view.createView({ name: issueName(inspFloor(s.name), "中", "未處理", r.grade, `${s.name}：${it}`), description: buildDesc(note, "", "", null) });
+        await API.view.createView({ name: issueName(inspFloor(s.name), "中", "未處理", r.grade, `${s.name}：${it}`), description: buildDesc(note, "", "", null, s.sheet) });
         r.issued = true; made++; inspSave();
         inspMsg(`已建立 ${made} / ${todo.length} 筆問題…`);
       }
@@ -1000,7 +1023,7 @@ function inspFinalize() {
   const run = insp.run;
   const stops = insp.stops.filter(s => run.res[s.id]).map(s => {
     const rs = inspRes(run, s);
-    return { name: s.name, items: s.items.map((it, i) => ({ item: it, r: rs[i].r, note: rs[i].note, grade: rs[i].r === "ng" ? rs[i].grade : "", issued: !!rs[i].issued })) };
+    return { name: s.name, sheet: s.sheet || "", items: s.items.map((it, i) => ({ item: it, r: rs[i].r, note: rs[i].note, grade: rs[i].r === "ng" ? rs[i].grade : "", issued: !!rs[i].issued })) };
   });
   insp.records.push({ date: run.date, who: run.who, stops });
   if (insp.records.length > 50) insp.records.shift();
@@ -1010,7 +1033,7 @@ function inspFinalize() {
 $("stTpl").innerHTML += Object.keys(INSP_TEMPLATES).map(k => `<option>${k}</option>`).join("");
 $("stTpl").onchange = () => { const t = INSP_TEMPLATES[$("stTpl").value]; if (t) $("stItems").value = t.join("\n"); $("stTpl").value = ""; };
 function inspResetForm() {
-  insp.editing = null; $("stName").value = ""; $("stItems").value = "";
+  insp.editing = null; $("stName").value = ""; $("stItems").value = ""; $("stSheet").value = "";
   $("btnStopSave").textContent = "新增站點"; $("btnStopCancel").style.display = "none"; $("stRecapWrap").style.display = "none";
 }
 $("btnStopCancel").onclick = inspResetForm;
@@ -1021,19 +1044,19 @@ $("btnStopSave").onclick = guard(async () => {
   if (!items.length) return inspMsg("請輸入至少一個檢查項目，或先套用範本。");
   const cur = insp.stops.find(x => x.id === insp.editing);
   if (cur) {
-    cur.name = name; cur.items = items;
+    cur.name = name; cur.items = items; cur.sheet = $("stSheet").value;
     if ($("stRecap").checked) Object.assign(cur, await inspSnapshot());
     inspMsg(`已更新站點：${name}`);
   } else {
-    insp.stops.push(Object.assign({ id: "s" + Date.now().toString(36), name, items }, await inspSnapshot()));
+    insp.stops.push(Object.assign({ id: "s" + Date.now().toString(36), name, items, sheet: $("stSheet").value }, await inspSnapshot()));
     inspMsg(`已新增站點：${name}（共 ${insp.stops.length} 站）`);
   }
   inspSave(); inspResetForm(); inspRender();
 });
 $("btnInspExport").onclick = guard(async () => {
   await inspInit();
-  const rows = [["日期", "巡檢人", "站點", "檢查項目", "結果", "分級", "說明", "已建問題"]];
-  insp.records.forEach(r => r.stops.forEach(st => st.items.forEach(x => rows.push([r.date, r.who || "", st.name, x.item, INSP_R[x.r], x.grade, x.note, x.issued ? "是" : ""]))));
+  const rows = [["日期", "巡檢人", "站點", "圖號", "檢查項目", "結果", "分級", "說明", "已建問題"]];
+  insp.records.forEach(r => r.stops.forEach(st => st.items.forEach(x => rows.push([r.date, r.who || "", st.name, st.sheet || "", x.item, INSP_R[x.r], x.grade, x.note, x.issued ? "是" : ""]))));
   if (rows.length === 1) return inspMsg("還沒有巡檢紀錄。");
   const safe = rows.map(r => r.map(schSafe));
   const csv = safe.map(r => r.map(v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(",")).join("\r\n");
@@ -1054,6 +1077,63 @@ $("btnInspClear").onclick = guard(async () => {
 });
 // 切到「巡檢」分頁時才讀取（需要已載入模型）
 document.querySelector('#tabs button[data-t="insp"]').addEventListener("click", guard(inspInit));
+
+// ---- 圖紙對照 ----
+let sheets = [], sheetsKey = null;
+const sheetOk = u => { try { const x = new URL(u); return x.protocol === "https:" && /(^|\.)trimble\.com$/i.test(x.hostname); } catch (e) { return false; } };
+async function sheetsLoad() {
+  if (!curProject) curProject = await API.project.getProject();
+  const key = "vide.sheets." + curProject.id;
+  if (key !== sheetsKey) {
+    sheetsKey = key;
+    try { sheets = JSON.parse(localStorage.getItem(key) || "[]"); } catch (e) { sheets = []; }
+  }
+  sheetsRender();
+}
+const sheetsSave = () => { try { localStorage.setItem(sheetsKey, JSON.stringify(sheets)); } catch (e) {} };
+function sheetsRender() {
+  document.querySelectorAll(".sheetSel").forEach(sel => {
+    const keep = sel.value, first = sel.options[0].outerHTML;
+    sel.innerHTML = first + sheets.map(x => `<option value="${esc(x.no)}">${esc(x.no)}${x.name ? " " + esc(x.name) : ""}</option>`).join("");
+    sel.value = keep;
+  });
+  const L = $("shList");
+  L.innerHTML = sheets.length ? "" : '<span class="muted">尚未加入圖紙。</span>';
+  sheets.forEach((x, i) => {
+    const d = document.createElement("div"); d.className = "issue";
+    d.innerHTML = `<b>${esc(x.no)}</b> ${esc(x.name || "")}<div class="stbtns muted"><a data-o>開啟</a> ｜ <a data-x style="color:var(--bad)">刪除</a></div>`;
+    d.querySelector("[data-o]").onclick = guard(() => openSheet(x.no));
+    const del = d.querySelector("[data-x]");
+    del.onclick = () => {
+      if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "再按一次確認刪除"; return; }
+      sheets.splice(i, 1); sheetsSave(); sheetsRender();
+    };
+    L.appendChild(d);
+  });
+}
+async function openSheet(no) {
+  await sheetsLoad();
+  const x = sheets.find(s => s.no === no);
+  if (!x) return log("圖紙", no, "尚未登錄連結，請到「圖紙」分頁加入。");
+  const w = window.open(x.url, "_blank", "noopener");
+  if (!w) {
+    try { await navigator.clipboard.writeText(x.url); log("瀏覽器擋下了新視窗，連結已複製，請貼到新分頁開啟：", x.no); }
+    catch (e) { log("瀏覽器擋下了新視窗，請手動開啟：", x.url); }
+  }
+}
+$("btnSheetAdd").onclick = guard(async () => {
+  await sheetsLoad();
+  const no = $("shNo").value.trim(), name = $("shName").value.trim(), url = $("shUrl").value.trim();
+  const m = t => { $("shMsg").textContent = t; };
+  if (!no) return m("請輸入圖號。");
+  if (/[⟦⟧]/.test(no)) return m("圖號不能含 ⟦ ⟧。");
+  if (!sheetOk(url)) return m("連結必須是 https 的 trimble.com 網址（從 Connect 網址列複製）。");
+  if (sheets.some(s => s.no === no)) return m("圖號已存在，請先刪除舊的再加入。");
+  sheets.push({ no, name, url }); sheetsSave();
+  $("shNo").value = ""; $("shName").value = ""; $("shUrl").value = "";
+  m(`已加入圖紙：${no}（共 ${sheets.length} 張）`); sheetsRender();
+});
+["sheets", "issues", "insp"].forEach(t => document.querySelector(`#tabs button[data-t="${t}"]`).addEventListener("click", guard(sheetsLoad)));
 
 // ---- 屬性 ----
 async function selectedObjects() {
