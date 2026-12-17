@@ -259,6 +259,8 @@
 </section>
 
 <section id="t-seq">
+  <div class="subnav"><button data-s="seqplay" class="on">施工順序</button><button data-s="explode">拆解</button></div>
+  <div class="pane on" id="p-seqplay">
   <div class="row">
     <button class="act" id="btnSeqLoad">讀取圖層</button>
     <button class="act" id="btnSeqAll">顯示全部</button>
@@ -311,6 +313,30 @@
     <div id="seqMap" class="box" style="max-height:260px;margin-top:6px"></div>
     <button class="act" id="btnSeqReset">還原預設分組</button>
   </details>
+  </div>
+  <div class="pane" id="p-explode">
+    <div class="muted" style="margin-bottom:6px">在 3D 點選構件（可多選），按「隱藏選取」記成一步。依序隱藏就是拆解順序；倒過來播放就是組裝順序。</div>
+    <div class="row">
+      <input id="exName" class="inp" placeholder="這一步的名稱（選填）" style="flex:1;min-width:8em">
+      <button class="act" id="btnExHide">隱藏選取</button>
+    </div>
+    <div class="row">
+      <button class="act" id="btnExUndo">復原上一步</button>
+      <button class="act" id="btnExReset">全部還原</button>
+    </div>
+    <div id="exNow" style="margin:4px 0 6px;font-weight:600">還沒有拆解步驟</div>
+    <div class="row">
+      <button class="act" id="btnExPlay">▶ 播放拆解</button>
+      <button class="act" id="btnExAsm">◀ 播放組裝</button>
+      <button class="act" id="btnExStop">■ 停止</button>
+    </div>
+    <div class="row" style="align-items:center">
+      <label class="chk"><input type="checkbox" id="exCam" checked> 帶入每步鏡頭</label>
+      <label class="chk">每步 <select id="exSpeed" class="inp" style="padding:1px"><option value="1000">1 秒</option><option value="2000" selected>2 秒</option><option value="4000">4 秒</option></select></label>
+    </div>
+    <div id="exList" class="box" style="max-height:300px">尚未記錄。</div>
+    <div id="exMsg" class="muted" style="white-space:pre-line"></div>
+  </div>
 </section>
 
 
@@ -1206,6 +1232,94 @@ $("btnRpDl").onclick = guard(async () => {
 });
 $("rpTo").value = todayIso(); $("rpFrom").value = rpAdd(todayIso(), -6);
 
+// ---- 拆解（點選構件隱藏，記成步驟；可倒放成組裝）----
+let ex = { key: null, steps: [], at: 0, run: 0, timer: null };
+const exSave = () => { try { localStorage.setItem(ex.key, JSON.stringify(ex.steps)); } catch (e) { log("拆解步驟存檔失敗（可能超過瀏覽器容量）"); } };
+const exMsg = t => { $("exMsg").textContent = t; };
+async function expLoad() {
+  const key = "vide.exp." + (await loadedModels()).map(m => m.id).sort().join(",");
+  if (ex.key === key) return;
+  ex.key = key; ex.at = 0;
+  try { ex.steps = JSON.parse(localStorage.getItem(key) || "[]"); } catch (e) { ex.steps = []; }
+  exRender();
+}
+function exRender() {
+  const n = ex.steps.length;
+  $("exNow").textContent = n ? `共 ${n} 步，目前顯示到第 ${ex.at} 步已隱藏` : "還沒有拆解步驟";
+  $("exList").innerHTML = n ? ex.steps.map((st, i) => {
+    const cnt = st.sel.reduce((t, x) => t + x.ids.length, 0), on = i + 1 === ex.at;
+    return `<div data-i="${i}" style="display:flex;gap:6px;align-items:center;padding:2px 6px;border-radius:4px;${on ? "background:var(--brand);color:#fff" : ""}"><span data-go style="flex:1;cursor:pointer">${i + 1}. ${esc(st.name)} <span style="opacity:.7">（${cnt} 個構件）</span></span><a data-x style="cursor:pointer;${on ? "color:#fff" : "color:var(--bad)"}">刪除</a></div>`;
+  }).join("") : "尚未記錄。";
+  $("exList").querySelectorAll("[data-i]").forEach(row => {
+    const i = +row.dataset.i;
+    row.querySelector("[data-go]").onclick = guard(async () => { exStop(); await exGoto(i + 1, true); });
+    const del = row.querySelector("[data-x]");
+    del.onclick = guard(async () => {
+      if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "再按一次"; return; }
+      exStop(); ex.steps.splice(i, 1); exSave();
+      await exGoto(Math.min(ex.at, ex.steps.length), false);
+    });
+  });
+}
+const exState = (steps, k) => {
+  const by = new Map();
+  steps.slice(0, k).forEach(st => st.sel.forEach(x => { if (!by.has(x.modelId)) by.set(x.modelId, []); by.get(x.modelId).push(...x.ids); }));
+  return [...by].map(([modelId, ids]) => ({ modelId, objectRuntimeIds: ids }));
+};
+async function exGoto(k, withCam) {
+  k = Math.max(0, Math.min(k, ex.steps.length));
+  await API.viewer.setObjectState(undefined, { visible: "reset" });
+  const sel = exState(ex.steps, k);
+  if (sel.length) await API.viewer.setObjectState({ modelObjectIds: sel }, { visible: false });
+  ex.at = k; exRender();
+  const st = ex.steps[k - 1];
+  if (withCam && $("exCam").checked && st && st.cam) await API.viewer.setCamera(st.cam, { animationTime: 600 });
+}
+function exStop() { ex.run++; clearTimeout(ex.timer); ex.timer = null; }
+async function exPlay(dir) {
+  await expLoad();
+  if (!ex.steps.length) return exMsg("還沒有拆解步驟。");
+  exStop(); const run = ++ex.run, n = ex.steps.length, wait = +$("exSpeed").value;
+  const sleep = ms => new Promise(r => { ex.timer = setTimeout(r, ms); });
+  await exGoto(dir > 0 ? 0 : n, false);
+  if (run !== ex.run) return;
+  exMsg(dir > 0 ? "播放拆解中…" : "播放組裝中…");
+  for (let i = 1; i <= n; i++) {
+    await sleep(wait);
+    if (run !== ex.run) return;
+    const k = dir > 0 ? i : n - i;
+    await exGoto(k, true);
+    // 組裝時顯示的是「剛組上去」的那一步的鏡頭
+    if (dir < 0 && $("exCam").checked && ex.steps[k] && ex.steps[k].cam) await API.viewer.setCamera(ex.steps[k].cam, { animationTime: 600 });
+    if (run !== ex.run) return;
+  }
+  exMsg(dir > 0 ? "拆解播放完畢。" : "組裝播放完畢。");
+}
+$("btnExHide").onclick = guard(async () => {
+  await expLoad();
+  const sel = (await selectedObjects()).map(x => ({ modelId: x.modelId, ids: [...(x.objectRuntimeIds || x.entityIds)] }));
+  if (!sel.length) return exMsg("請先在 3D 檢視器點選要隱藏的構件。");
+  exStop();
+  const cam = await API.viewer.getCamera();
+  const name = $("exName").value.trim() || `第 ${ex.steps.length + 1} 步`;
+  // 先回到「全部步驟已套用」的畫面，再追加這一步
+  ex.steps.push({ id: "e" + Date.now().toString(36), name, sel, cam });
+  exSave(); $("exName").value = "";
+  await exGoto(ex.steps.length, false);
+  try { await API.viewer.setSelection({ modelObjectIds: [] }, "set"); } catch (e) {}
+  exMsg(`已隱藏 ${sel.reduce((t, x) => t + x.ids.length, 0)} 個構件。`);
+});
+$("btnExUndo").onclick = guard(async () => {
+  await expLoad();
+  if (!ex.steps.length) return exMsg("沒有可復原的步驟。");
+  exStop(); ex.steps.pop(); exSave(); await exGoto(ex.steps.length, false);
+  exMsg("已復原上一步。");
+});
+$("btnExReset").onclick = guard(async () => { await expLoad(); exStop(); await exGoto(0, false); exMsg("已全部還原顯示（步驟保留）。"); });
+$("btnExPlay").onclick = guard(() => exPlay(1));
+$("btnExAsm").onclick = guard(() => exPlay(-1));
+$("btnExStop").onclick = () => { exStop(); exMsg("已停止。"); };
+
 // ---- 巡檢（路線站點＋查驗清單）----
 // 站點 = 鏡頭 + 圖層顯示 + 檢查項目。資料依模型組合記在這台電腦；不合格項目轉成「問題」。
 const INSP_TEMPLATES = {
@@ -1465,7 +1579,7 @@ $("btnSheetAdd").onclick = guard(async () => {
   m(`已加入圖紙：${no}（共 ${sheets.length} 張）`); sheetsRender();
 });
 // 分頁與子分頁：切到時才載入該頁需要的資料
-const PANE_HOOKS = { issues: [sheetsLoad, () => listIssues()], insp: [inspInit, sheetsLoad], sheets: [sheetsLoad] };
+const PANE_HOOKS = { explode: [() => expLoad()], issues: [sheetsLoad, () => listIssues()], insp: [inspInit, sheetsLoad], sheets: [sheetsLoad] };
 const runPaneHooks = name => (PANE_HOOKS[name] || []).forEach(f => guard(f)());
 document.querySelectorAll(".subnav").forEach(nav => nav.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
   nav.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
