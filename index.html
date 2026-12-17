@@ -717,7 +717,11 @@ const SEQ_KEY = "vide.seq.map";
 let seq = { layers: [], names: [], map: {}, steps: [], at: 1, timer: null, run: 0 };
 const seqSaved = () => { try { return JSON.parse(localStorage.getItem(SEQ_KEY) || "{}"); } catch (e) { return {}; } };
 const seqStore = m => { try { localStorage.setItem(SEQ_KEY, JSON.stringify(m)); } catch (e) {} };
+// 圖層名稱以「櫃-1 …」這類「短字-編號 空格」開頭時，每個圖層就是一個步驟（SketchUp 端依組裝順序命名）。
+const NUM_RE = /^\S{1,4}-(\d{1,2})\s/;
+const numLayers = () => seq.layers.filter(x => NUM_RE.test(x.name.trim()));
 function seqDefault(name, floorMode) {
+  if (seq.numMode && NUM_RE.test(name.trim())) return name.trim();
   if (/^3d bldgs|buildings?/i.test(name)) return "env";
   if (/^dimensions?$|尺寸/i.test(name)) return "hide";
   if (/^(layer0|untagged)$/i.test(name)) {
@@ -747,7 +751,10 @@ async function seqLoad() {
 function seqBuild() {
   const floors = seq.layers.filter(x => FLOOR_RE.test(x.name.trim())).map(x => "F" + String(+FLOOR_RE.exec(x.name.trim())[1]).padStart(2, "0"));
   const floorMode = floors.length >= 3;
-  seq.names = floorMode ? [...new Set(floors)].sort().concat("屋頂") : SEQ_PHASES.map(p => p[0]);
+  const nl = numLayers();
+  seq.numMode = !floorMode && nl.length >= 3;
+  seq.names = seq.numMode ? [...new Set(nl.map(x => x.name.trim()))].sort((a, b) => +NUM_RE.exec(a)[1] - +NUM_RE.exec(b)[1])
+    : floorMode ? [...new Set(floors)].sort().concat("屋頂") : SEQ_PHASES.map(p => p[0]);
   const saved = seqSaved();
   seq.map = {};
   seq.layers.forEach(x => {
