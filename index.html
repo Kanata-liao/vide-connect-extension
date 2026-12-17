@@ -152,6 +152,24 @@
     <div class="row"><button class="act" id="btnSchApply">套用貼上的內容</button></div>
     <div id="schMsg" class="muted" style="white-space:pre-line"></div>
   </details>
+  <details id="actBox"><summary class="muted">計畫對實際（進度回報）</summary>
+    <div class="row" style="margin-top:6px;align-items:center">
+      <label class="chk">統計日期 <input type="date" id="actDate" class="inp"></label>
+      <button class="act" id="btnActToday">改成今天</button>
+    </div>
+    <div id="actSum" style="font-weight:600;margin:0 0 6px"></div>
+    <div id="actList" class="box" style="max-height:340px">先匯入 WBS 排程並按「讀取圖層」。</div>
+    <div class="row">
+      <button class="act" id="btnActPlan" title="只顯示計畫上到統計日期應已開工的工序">3D：計畫進度</button>
+      <button class="act" id="btnActReal" title="只顯示實際已開工的工序">3D：實際進度</button>
+      <button class="act" id="btnActLate" title="只顯示落後的工序（加上一直顯示的圖層）">3D：只看落後</button>
+    </div>
+    <div class="row">
+      <button class="act" id="btnActCsv">匯出比較 CSV</button>
+      <button class="act" id="btnActClear">清除實際進度</button>
+    </div>
+    <div id="actMsg" class="muted" style="white-space:pre-line"></div>
+  </details>
   <details><summary class="muted">圖層分組（可調整，會記在這台電腦）</summary>
     <div id="seqMap" class="box" style="max-height:260px;margin-top:6px"></div>
     <button class="act" id="btnSeqReset">還原預設分組</button>
@@ -664,6 +682,7 @@ async function seqLoad() {
   seqBuild();
   seq.at = 1; seqRender();
   $("seqNow").textContent = `共 ${seq.steps.length} 步，按播放或下一步`;
+  actRender();
 }
 function seqBuild() {
   const floors = seq.layers.filter(x => FLOOR_RE.test(x.name.trim())).map(x => "F" + String(+FLOOR_RE.exec(x.name.trim())[1]).padStart(2, "0"));
@@ -860,6 +879,7 @@ async function schApply(text) {
   seqBuild(); seq.at = 1; seqRender();
   $("seqNow").textContent = `已套用排程，共 ${seq.steps.length} 步，按播放或下一步`;
   $("schMsg").textContent = [`已匯入 ${count} 個工項。`].concat(warn).join("\n");
+  actRender();
 }
 $("btnSchExport").onclick = guard(async () => {
   if (!seq.layers.length) await seqLoad();
@@ -891,6 +911,156 @@ $("btnSchClear").onclick = guard(async () => {
   seqStop(); seqBuild(); seq.at = 1; seqRender();
   $("schText").value = "";
   $("schMsg").textContent = "已清除排程，恢復預設順序。";
+  actRender();
+});
+
+// ---- 計畫對實際（實際進度記在這台電腦，依模型組合；以工項名稱對應排程）----
+const actKey = () => "vide.seq.act." + [...new Set(seq.layers.map(x => x.modelId))].sort().join(",");
+const actSaved = () => { try { return JSON.parse(localStorage.getItem(actKey()) || "{}"); } catch (e) { return {}; } };
+const actStore = m => { try { localStorage.setItem(actKey(), JSON.stringify(m)); } catch (e) {} };
+const dayN = d => Date.parse(d) / 864e5;
+const actOkDate = v => /^20\d{2}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v)) ? v : "";
+const todayIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const actDay = () => /^\d{4}-\d{2}-\d{2}$/.test($("actDate").value) ? $("actDate").value : todayIso();
+// 計畫完成度：統計日當天依工期線性推算
+function actPlanPct(r, D) {
+  if (!r || !r.start || !r.end) return null;
+  if (D < r.start) return 0;
+  if (D >= r.end) return 100;
+  return Math.round((dayN(D) - dayN(r.start) + 1) / (dayN(r.end) - dayN(r.start) + 1) * 100);
+}
+function actEval(name, D) {
+  const p = schSaved()[name] || {}, a = Object.assign({}, actSaved()[name]);
+  a.start = actOkDate(a.start); a.end = actOkDate(a.end);
+  const plan = actPlanPct(p, D);
+  let pct = a.pct === undefined || a.pct === "" || a.pct === null ? 0 : Math.min(100, Math.max(0, +a.pct || 0));
+  if (a.end) pct = 100;
+  const done = pct >= 100, started = done || !!a.start || pct > 0;
+  const mk = (st, cls, late) => ({ plan, pct, st, cls, done, started, late: !!late, sched: !!(p.start && p.end) });
+  if (done) {
+    if (a.end && p.end) {
+      const d = dayN(a.end) - dayN(p.end);
+      return mk(d > 0 ? `已完工，晚 ${d} 天` : d < 0 ? `已完工，早 ${-d} 天` : "準時完工", d > 0 ? "bad" : "ok", d > 0);
+    }
+    return mk("已完成", "ok");
+  }
+  if (started) {
+    if (plan !== null && plan - pct > 10) return mk(`進行中，落後 ${plan - pct} 點`, "bad", true);
+    if (p.end && D > p.end) return mk(`進行中，已逾完工日 ${dayN(D) - dayN(p.end)} 天`, "bad", true);
+    return mk("進行中，正常", "ok");
+  }
+  if (!p.start) return mk("未排程", "mute");
+  if (p.end && D > p.end) return mk(`未開工，已逾完工日 ${dayN(D) - dayN(p.end)} 天`, "bad", true);
+  if (D > p.start) return mk(`未開工，已逾開工日 ${dayN(D) - dayN(p.start)} 天`, "bad", true);
+  if (D === p.start) return mk("今日應開工", "warn");
+  return mk("尚未到", "mute");
+}
+const ACT_COLOR = { ok: "var(--ok)", bad: "var(--bad)", warn: "#b9770e", mute: "var(--mute)" };
+function actSummary() {
+  const D = actDay();
+  const rows = seq.steps.map(n => [n, actEval(n, D), schSaved()[n] || {}]);
+  const sch = rows.filter(x => x[1].sched);
+  const use = sch.length ? sch : [];
+  if (!use.length) { $("actSum").textContent = seq.steps.length ? "還沒有排程日期，整體進度無法計算。" : ""; return; }
+  const w = r => Math.max(1, dayN(r[2].end) - dayN(r[2].start) + 1);
+  const tw = use.reduce((t, r) => t + w(r), 0);
+  const plan = Math.round(use.reduce((t, r) => t + r[1].plan * w(r), 0) / tw);
+  const real = Math.round(use.reduce((t, r) => t + r[1].pct * w(r), 0) / tw);
+  const gap = real - plan, late = rows.filter(x => x[1].late).length;
+  $("actSum").innerHTML = `${esc(D)}　計畫 ${plan}%／實際 ${real}%（${gap < 0 ? `<span style="color:var(--bad)">落後 ${-gap} 點</span>` : gap > 0 ? `<span style="color:var(--ok)">超前 ${gap} 點</span>` : "持平"}）　落後工項 ${late} 個`;
+}
+function actStatusCells() {
+  const D = actDay();
+  $("actList").querySelectorAll("[data-st]").forEach(el => {
+    const e = actEval(el.dataset.st, D);
+    el.textContent = `${e.st}${e.plan === null ? "" : `（計畫 ${e.plan}%）`}`;
+    el.style.color = ACT_COLOR[e.cls];
+  });
+  actSummary();
+}
+function actRender() {
+  if (!$("actDate").value) $("actDate").value = todayIso();
+  if (!seq.steps.length) { $("actList").textContent = "先匯入 WBS 排程並按「讀取圖層」。"; $("actSum").textContent = ""; return; }
+  const sch = schSaved(), act = actSaved();
+  $("actList").innerHTML = seq.steps.map((n, i) => {
+    const r = sch[n] || {}, a = Object.assign({}, act[n], { start: actOkDate((act[n] || {}).start), end: actOkDate((act[n] || {}).end) });
+    const pct = a.end ? 100 : (a.pct === undefined || a.pct === null ? "" : a.pct);
+    return `<div style="padding:4px 0;border-bottom:1px solid var(--line)" data-n="${esc(n)}">` +
+      `<div><b>${i + 1}. ${esc(n)}</b> <span class="muted">計畫 ${r.start ? esc(r.start) : "?"} ～ ${r.end ? esc(r.end) : "?"}</span></div>` +
+      `<div class="row" style="margin:3px 0;gap:4px;align-items:center"><label class="chk">實際開工 <input type="date" class="inp" data-f="start" value="${esc(a.start || "")}"></label>` +
+      `<label class="chk">完工 <input type="date" class="inp" data-f="end" value="${esc(a.end || "")}"></label>` +
+      `<label class="chk">完成 <input type="number" class="inp" data-f="pct" min="0" max="100" step="5" style="width:4.5em" value="${esc(pct)}">%</label></div>` +
+      `<div data-st="${esc(n)}"></div></div>`;
+  }).join("");
+  $("actList").querySelectorAll("[data-n]").forEach(row => {
+    const n = row.dataset.n;
+    row.querySelectorAll("input[data-f]").forEach(inp => inp.onchange = () => {
+      const m = actSaved(), a = m[n] || {};
+      const f = inp.dataset.f;
+      if (f === "pct") { const v = inp.value.trim() === "" ? "" : Math.min(100, Math.max(0, Math.round(+inp.value || 0))); a.pct = v; inp.value = v; }
+      else { a[f] = actOkDate(inp.value); if (inp.value && !a[f]) log("日期年份請填 20xx 年"); }
+      if (f === "end" && a.end) { a.pct = 100; row.querySelector("[data-f=pct]").value = 100; if (!a.start) log("提醒：已填完工日，請也補上實際開工日"); }
+      if (f === "pct" && a.pct !== "" && +a.pct < 100 && a.end) { a.end = ""; row.querySelector("[data-f=end]").value = ""; }
+      m[n] = a; actStore(m); actStatusCells();
+    });
+  });
+  actStatusCells();
+}
+async function actShow(kind) {
+  if (!seq.layers.length) await seqLoad();
+  if (!seq.steps.length) return;
+  seqStop();
+  const D = actDay(), env = $("seqEnv").checked, sch = schSaved(), ev = {};
+  seq.steps.forEach(n => ev[n] = actEval(n, D));
+  const on = n => {
+    const e = ev[n], r = sch[n] || {};
+    if (kind === "plan") return !r.start || r.start <= D;
+    if (kind === "real") return e.started;
+    return e.late;
+  };
+  await seqApply(x => {
+    const g = seq.map[x.name];
+    if (g === "always") return true;
+    if (g === "env") return env;
+    if (g === "hide") return false;
+    return on(g);
+  });
+  const shown = seq.steps.filter(on).length;
+  $("actMsg").textContent = ({ plan: "計畫進度", real: "實際進度", late: "落後工項" })[kind] + `（${D}）：顯示 ${shown} / ${seq.steps.length} 個工項的圖層。`;
+}
+$("actBox").addEventListener("toggle", () => { if ($("actBox").open) actRender(); });
+$("actDate").onchange = () => actStatusCells();
+$("btnActToday").onclick = () => { $("actDate").value = todayIso(); actStatusCells(); };
+$("btnActPlan").onclick = guard(() => actShow("plan"));
+$("btnActReal").onclick = guard(() => actShow("real"));
+$("btnActLate").onclick = guard(() => actShow("late"));
+$("btnActClear").onclick = guard(async () => {
+  const btn = $("btnActClear");
+  if (btn.dataset.sure !== "1") {
+    btn.dataset.sure = "1"; btn.textContent = "再按一次確定清除";
+    setTimeout(() => { btn.dataset.sure = ""; btn.textContent = "清除實際進度"; }, 4000);
+    return;
+  }
+  btn.dataset.sure = ""; btn.textContent = "清除實際進度";
+  try { localStorage.removeItem(actKey()); } catch (e) {}
+  actRender();
+  $("actMsg").textContent = "已清除這個模型的實際進度。";
+});
+$("btnActCsv").onclick = guard(async () => {
+  if (!seq.layers.length) await seqLoad();
+  if (!seq.steps.length) { $("actMsg").textContent = "沒有工項可匯出。"; return; }
+  const D = actDay(), sch = schSaved(), act = actSaved();
+  const rows = [["工項名稱", "預定開工", "預定完工", "計畫完成%", "實際開工", "實際完工", "實際完成%", "狀態", "統計日期"]].concat(seq.steps.map(n => {
+    const r = sch[n] || {}, a = act[n] || {}, e = actEval(n, D);
+    return [n, r.start || "", r.end || "", e.plan === null ? "" : e.plan, a.start || "", a.end || "", e.pct, e.st, D];
+  })).map(r => r.map(schSafe));
+  const csv = rows.map(r => r.map(v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "計畫對實際.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $("actMsg").textContent = `已匯出 ${rows.length - 1} 個工項（統計日期 ${D}）。`;
 });
 
 // ---- 巡檢（路線站點＋查驗清單）----
