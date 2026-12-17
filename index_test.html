@@ -919,6 +919,7 @@ const actKey = () => "vide.seq.act." + [...new Set(seq.layers.map(x => x.modelId
 const actSaved = () => { try { return JSON.parse(localStorage.getItem(actKey()) || "{}"); } catch (e) { return {}; } };
 const actStore = m => { try { localStorage.setItem(actKey(), JSON.stringify(m)); } catch (e) {} };
 const dayN = d => Date.parse(d) / 864e5;
+const actOkDate = v => /^20\d{2}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v)) ? v : "";
 const todayIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const actDay = () => /^\d{4}-\d{2}-\d{2}$/.test($("actDate").value) ? $("actDate").value : todayIso();
 // 計畫完成度：統計日當天依工期線性推算
@@ -929,7 +930,8 @@ function actPlanPct(r, D) {
   return Math.round((dayN(D) - dayN(r.start) + 1) / (dayN(r.end) - dayN(r.start) + 1) * 100);
 }
 function actEval(name, D) {
-  const p = schSaved()[name] || {}, a = actSaved()[name] || {};
+  const p = schSaved()[name] || {}, a = Object.assign({}, actSaved()[name]);
+  a.start = actOkDate(a.start); a.end = actOkDate(a.end);
   const plan = actPlanPct(p, D);
   let pct = a.pct === undefined || a.pct === "" || a.pct === null ? 0 : Math.min(100, Math.max(0, +a.pct || 0));
   if (a.end) pct = 100;
@@ -996,7 +998,7 @@ function actRender() {
       const m = actSaved(), a = m[n] || {};
       const f = inp.dataset.f;
       if (f === "pct") { const v = inp.value.trim() === "" ? "" : Math.min(100, Math.max(0, Math.round(+inp.value || 0))); a.pct = v; inp.value = v; }
-      else a[f] = inp.value;
+      else { a[f] = actOkDate(inp.value); if (inp.value && !a[f]) log("日期年份請填 20xx 年"); }
       if (f === "end" && a.end) { a.pct = 100; row.querySelector("[data-f=pct]").value = 100; if (!a.start) log("提醒：已填完工日，請也補上實際開工日"); }
       if (f === "pct" && a.pct !== "" && +a.pct < 100 && a.end) { a.end = ""; row.querySelector("[data-f=end]").value = ""; }
       m[n] = a; actStore(m); actStatusCells();
