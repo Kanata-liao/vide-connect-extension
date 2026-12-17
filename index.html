@@ -886,7 +886,7 @@ async function inspGo(stop) {
   }
   await API.viewer.setCamera(stop.cam, { animationTime: 600 });
 }
-const inspFloor = name => { const m = /F0*(\d{1,3})/i.exec(name); return m ? +m[1] : 0; };
+const inspFloor = name => { const m = /F0*(\d{1,3})/i.exec(name) || /(\d{1,3})\s*F/i.exec(name); return m ? +m[1] : 0; };
 const inspRes = (run, s) => {
   const rs = run.res[s.id] || (run.res[s.id] = []);
   while (rs.length < s.items.length) rs.push({ r: "", note: "", grade: "B", issued: false });
