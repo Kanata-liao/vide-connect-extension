@@ -59,6 +59,7 @@
   <button data-t="model">模型</button>
   <button data-t="props">屬性</button>
   <button data-t="views">視角</button>
+  <button data-t="report">週報</button>
   <button data-t="bid">標案</button>
 </nav>
 
@@ -119,6 +120,21 @@
   <div id="bidSum" style="margin:6px 0"></div>
   <div id="bidMsg" class="muted"></div>
   <div id="bidList" class="box" style="max-height:420px">尚未匯入。</div>
+</section>
+
+<section id="t-report">
+  <div class="row" style="align-items:center">
+    <label class="chk">從 <input type="date" id="rpFrom" class="inp"></label>
+    <label class="chk">到 <input type="date" id="rpTo" class="inp"></label>
+  </div>
+  <div class="row">
+    <button class="act" id="btnRpMake">產生週報</button>
+    <button class="act" id="btnRpCopy">複製文字</button>
+    <button class="act" id="btnRpDl">下載 HTML</button>
+  </div>
+  <div id="rpMsg" class="muted" style="white-space:pre-line"></div>
+  <textarea id="rpText" class="inp" rows="6" readonly style="display:none;width:100%;box-sizing:border-box"></textarea>
+  <div id="rpOut" class="box" style="max-height:480px">按「產生週報」。內容依目前載入的模型，彙整進度、問題與巡檢。</div>
 </section>
 
 <section id="t-seq">
@@ -1062,6 +1078,115 @@ $("btnActCsv").onclick = guard(async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   $("actMsg").textContent = `已匯出 ${rows.length - 1} 個工項（統計日期 ${D}）。`;
 });
+
+// ---- 週報（彙整進度、問題、巡檢；文字或 HTML）----
+let rpData = null;
+const rpIso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const rpAdd = (iso, n) => rpIso(new Date(Date.parse(iso) + n * 864e5));
+async function rpMake() {
+  const to = actOkDate($("rpTo").value) || todayIso(), from = actOkDate($("rpFrom").value) || rpAdd(to, -6);
+  if (from > to) { $("rpMsg").textContent = "起日不能晚於迄日。"; return; }
+  $("rpFrom").value = from; $("rpTo").value = to;
+  if (!curProject) curProject = await API.project.getProject();
+  const sections = [], inRange = d => d >= from && d <= to;
+
+  // 進度
+  const prog = [];
+  try {
+    if (!seq.layers.length) await seqLoad();
+    const sch = schSaved(), sched = seq.steps.filter(n => sch[n] && sch[n].start && sch[n].end);
+    if (!seq.steps.length) prog.push("尚未讀取工序（請先載入模型）。");
+    else if (!sched.length) prog.push("尚未匯入 WBS 排程，無法比較計畫與實際。");
+    else {
+      const ev = sched.map(n => [n, actEval(n, to), sch[n]]);
+      const w = r => Math.max(1, dayN(r[2].end) - dayN(r[2].start) + 1), tw = ev.reduce((t, r) => t + w(r), 0);
+      const plan = Math.round(ev.reduce((t, r) => t + r[1].plan * w(r), 0) / tw), real = Math.round(ev.reduce((t, r) => t + r[1].pct * w(r), 0) / tw);
+      prog.push(`整體進度：計畫 ${plan}%／實際 ${real}%（${real < plan ? `落後 ${plan - real} 點` : real > plan ? `超前 ${real - plan} 點` : "持平"}）`);
+      const late = seq.steps.map(n => [n, actEval(n, to)]).filter(x => x[1].late);
+      prog.push(late.length ? `落後工項 ${late.length} 個：` : "目前沒有落後工項。");
+      late.forEach(x => prog.push("　" + x[0] + "：" + x[1].st));
+      const nx = sched.filter(n => sch[n].start > to && sch[n].start <= rpAdd(to, 7));
+      if (nx.length) prog.push("下週預定開工：" + nx.map(n => `${n}（${sch[n].start}）`).join("、"));
+    }
+  } catch (e) { prog.push("進度資料讀取失敗：" + String(e && e.message || e)); }
+  sections.push({ h: "一、施工進度", lines: prog });
+
+  // 問題
+  const iss = [];
+  try {
+    const now = todayIso();
+    const all = (await API.view.getViews()).map(v => {
+      const m = ISSUE_RE.exec(v.name || "");
+      if (!m) return null;
+      let d = v.description || "";
+      const pick = re => { const hit = re.exec(d); d = d.replace(re, ""); return hit ? hit[1] : ""; };
+      const owner = pick(OWNER_RE), due = pick(DUE_RE); pick(TODO_RE); pick(SHEET_RE);
+      return { floor: +m[1], status: m[3] || "未處理", grade: m[4] || "", title: m[5], owner, due, note: d, created: String(v.createdOn || v.created || v.createdAt || "").slice(0, 10) };
+    }).filter(Boolean);
+    const open = all.filter(i => i.status !== "已結案"), over = open.filter(i => i.due && i.due < to);
+    const c = g => open.filter(i => i.grade === g).length;
+    iss.push(`未結案 ${open.length} 筆（A ${c("A")}、B ${c("B")}、C ${c("C")}、未分級 ${open.filter(i => !i.grade).length}），待複查 ${open.filter(i => i.status === "待複查").length} 筆，逾期 ${over.length} 筆；累計已結案 ${all.length - open.length} 筆。`);
+    if (all.some(i => i.created)) iss.push(`本期新增 ${all.filter(i => i.created && inRange(i.created)).length} 筆。`);
+    const tag = i => `[${fl2(i.floor)}${i.grade ? "／" + i.grade : ""}] ${i.title}`;
+    if (over.length) { iss.push("逾期未結案："); over.forEach(i => iss.push(`　${tag(i)}（${i.status}；責任人 ${i.owner || "未指派"}；期限 ${i.due}）`)); }
+    const pend = open.filter(i => i.status === "待複查");
+    if (pend.length) { iss.push("等待複查："); pend.forEach(i => iss.push(`　${tag(i)}（責任人 ${i.owner || "未指派"}）`)); }
+    const rv = [];
+    all.forEach(i => { const re = /〔複查 (\d{4}-\d{2}-\d{2}) (\S*) (通過|退回[^〕]*)〕/g; let m; while ((m = re.exec(i.note))) if (inRange(m[1])) rv.push(`　${m[1]} ${tag(i)}：${m[3]}（複查人 ${m[2] || "未填"}）`); });
+    iss.push(rv.length ? `本期複查結果 ${rv.length} 筆：` : "本期沒有複查紀錄。");
+    rv.sort().forEach(x => iss.push(x));
+  } catch (e) { iss.push("問題資料讀取失敗：" + String(e && e.message || e)); }
+  sections.push({ h: "二、問題與複查", lines: iss });
+
+  // 巡檢
+  const ins = [];
+  try {
+    insp.key = null; await inspInit();
+    const recs = insp.records.filter(r => inRange(r.date));
+    if (!recs.length) ins.push("這段期間沒有巡檢紀錄。");
+    recs.forEach(r => {
+      const n = { ok: 0, ng: 0, na: 0, "": 0 }, ng = [];
+      r.stops.forEach(s => s.items.forEach(it => { n[it.r] = (n[it.r] || 0) + 1; if (it.r === "ng") ng.push(`　　不合格：${s.name}／${it.item}${it.grade ? `（${it.grade}）` : ""}${it.note ? "：" + it.note : ""}`); }));
+      ins.push(`${r.date} ${r.who || "未填"}：${r.stops.length} 站，合格 ${n.ok}、不合格 ${n.ng}、不適用 ${n.na}、未檢 ${n[""]}`);
+      ng.forEach(x => ins.push(x));
+    });
+  } catch (e) { ins.push("巡檢資料讀取失敗：" + String(e && e.message || e)); }
+  sections.push({ h: "三、現場巡檢", lines: ins });
+
+  rpData = { title: `${(curProject && curProject.name) || "專案"} 週報`, range: `${from} ～ ${to}`, made: to, sections };
+  $("rpOut").innerHTML = rpHtmlBody();
+  $("rpMsg").textContent = "已產生。可複製文字貼到 LINE／信件，或下載 HTML 再列印成 PDF。";
+}
+function rpHtmlBody() {
+  const d = rpData;
+  return `<h3 style="margin:0 0 2px">${esc(d.title)}</h3><div class="muted" style="margin-bottom:6px">${esc(d.range)}</div>` +
+    d.sections.map(x => `<h4 style="margin:10px 0 4px">${esc(x.h)}</h4>` + x.lines.map(l => `<div style="white-space:pre-wrap;padding-left:${/^[　]/.test(l) ? "1.2em" : "0"}">${esc(l.replace(/^[　]+/, ""))}</div>`).join("")).join("");
+}
+const rpPlain = () => `${rpData.title}\n${rpData.range}\n` + rpData.sections.map(x => `\n${x.h}\n` + x.lines.join("\n")).join("\n") + "\n";
+$("btnRpMake").onclick = guard(rpMake);
+$("btnRpCopy").onclick = guard(async () => {
+  if (!rpData) await rpMake();
+  if (!rpData) return;
+  const t = rpPlain();
+  try { await navigator.clipboard.writeText(t); $("rpMsg").textContent = "已複製。"; $("rpText").style.display = "none"; }
+  catch (e) {
+    $("rpText").value = t; $("rpText").style.display = ""; $("rpText").select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch (e2) {}
+    $("rpMsg").textContent = ok ? "已複製。" : "瀏覽器不讓程式直接複製，請在下面文字框全選後自行複製。";
+  }
+});
+$("btnRpDl").onclick = guard(async () => {
+  if (!rpData) await rpMake();
+  if (!rpData) return;
+  const html = `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>${esc(rpData.title)} ${esc(rpData.range)}</title><style>body{font:15px/1.6 "Microsoft JhengHei",sans-serif;max-width:780px;margin:24px auto;padding:0 16px;color:#1b1f24}h4{border-bottom:1px solid #dfe3e8;padding-bottom:2px}.muted{color:#5b6470}</style><body>${rpHtmlBody()}</body></html>`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+  a.download = `週報_${rpData.made}.html`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $("rpMsg").textContent = "已下載 HTML。若沒有下載，請改用「複製文字」。";
+});
+$("rpTo").value = todayIso(); $("rpFrom").value = rpAdd(todayIso(), -6);
 
 // ---- 巡檢（路線站點＋查驗清單）----
 // 站點 = 鏡頭 + 圖層顯示 + 檢查項目。資料依模型組合記在這台電腦；不合格項目轉成「問題」。
