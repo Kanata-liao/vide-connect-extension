@@ -37,7 +37,7 @@
   .issue a { color:var(--brand); font-weight:600; cursor:pointer; text-decoration:none; }
   .tag { display:inline-block; padding:0 6px; border-radius:4px; background:#eef0f3; font-size:11px; margin-right:4px; }
   .tag.hi { background:#fde4e1; color:var(--bad); }
-  .tag.st-0 { background:#fff1d6; color:#9a6700; } .tag.st-1 { background:#dbeafe; color:#1d4ed8; } .tag.st-2 { background:#dcf5e3; color:var(--ok); }
+  .tag.st-0 { background:#fff1d6; color:#9a6700; } .tag.st-1 { background:#dbeafe; color:#1d4ed8; } .tag.st-2 { background:#ede4fb; color:#6d28d9; } .tag.st-3 { background:#dcf5e3; color:var(--ok); }
   .stbtns a { cursor:pointer; color:var(--brand); }
   .tag.gr-A { background:#fde4e1; color:var(--bad); } .tag.gr-B { background:#fff1d6; color:#9a6700; } .tag.gr-C { background:#eef0f3; color:var(--mute); }
   .over { color:var(--bad); font-weight:600; }
@@ -182,7 +182,7 @@
   <h3>問題清單</h3>
   <div class="row">
     <select id="fFloor" class="inp"><option value="">全部樓層</option></select>
-    <select id="fStatus" class="inp"><option value="">全部狀態</option><option>未處理</option><option>處理中</option><option>已結案</option></select>
+    <select id="fStatus" class="inp"><option value="">全部狀態</option><option>未處理</option><option>處理中</option><option>待複查</option><option>已結案</option></select>
     <select id="fGrade" class="inp"><option value="">全部分級</option><option value="A">A 需設計判斷</option><option value="B">B 現場可處理</option><option value="C">C 僅記錄</option><option value="-">未分級</option></select>
     <label class="chk"><input type="checkbox" id="fOver"> 只看逾期</label>
     <input id="fSearch" class="inp" placeholder="搜尋標題／說明／責任人" style="flex:1;min-width:6em">
@@ -355,7 +355,7 @@ async function tc(method, path, body) {
   return txt ? JSON.parse(txt) : {};
 }
 const TODO_PRI = { "高": "high", "中": "normal", "低": "low" };
-const TODO_ST = { "未處理": "NEW", "處理中": "OPEN", "已結案": "DONE" };
+const TODO_ST = { "未處理": "NEW", "處理中": "OPEN", "待複查": "OPEN", "已結案": "DONE" };
 const TODO_RE = /⟦todo:([^⟧]+)⟧/;
 $("btnTodoProbe").onclick = guard(async () => {
   if (!curProject) curProject = await API.project.getProject();
@@ -468,8 +468,8 @@ $("btnFloorView").onclick = guard(async () => {
 // ---- 問題標示（以專案視角 + 文字標註實作）----
 // 命名規則：[問題][F12][高] 標題；說明放在視角 description。
 let lastPick = null;
-const ISSUE_RE = /^\[問題\]\[F(\d+)\]\[(.)\](?:\[(未處理|處理中|已結案)\])?(?:\[([ABC])\])?\s*(.*)$/;
-const STATUSES = ["未處理", "處理中", "已結案"];
+const ISSUE_RE = /^\[問題\]\[F(\d+)\]\[(.)\](?:\[(未處理|處理中|待複查|已結案)\])?(?:\[([ABC])\])?\s*(.*)$/;
+const STATUSES = ["未處理", "處理中", "待複查", "已結案"];
 // 分級 A／B／C 寫在視角名稱；責任人、期限、待辦 ID 寫在視角說明
 const GRADES = { A: "需設計判斷", B: "現場可處理", C: "僅記錄" };
 const issueName = (floor, pri, status, grade, title) => `[問題][F${String(floor).padStart(2, "0")}][${pri}][${status}]${grade ? `[${grade}]` : ""} ${title}`;
@@ -520,7 +520,7 @@ async function listIssues() {
   }).filter(Boolean);
   const open = all.filter(i => i.status !== "已結案");
   $("issueSum").innerHTML = all.length
-    ? `未結案 ${open.length} 筆：A ${open.filter(i => i.grade === "A").length}　B ${open.filter(i => i.grade === "B").length}　C ${open.filter(i => i.grade === "C").length}　未分級 ${open.filter(i => !i.grade).length}　<span class="${open.some(i => i.over) ? "over" : ""}">逾期 ${open.filter(i => i.over).length}</span>`
+    ? `未結案 ${open.length} 筆（待複查 ${open.filter(i => i.status === "待複查").length}）：A ${open.filter(i => i.grade === "A").length}　B ${open.filter(i => i.grade === "B").length}　C ${open.filter(i => i.grade === "C").length}　未分級 ${open.filter(i => !i.grade).length}　<span class="${open.some(i => i.over) ? "over" : ""}">逾期 ${open.filter(i => i.over).length}</span>`
     : "";
   const items = all
     .filter(i => !ff || i.floor === +ff)
@@ -538,6 +538,7 @@ async function listIssues() {
       `<div class="stbtns muted">狀態：` + STATUSES.filter(x => x !== i.status).map(x => `<a data-s="${x}" style="font-weight:400">${x}</a>`).join(" ｜ ") +
       `　分級：` + Object.keys(GRADES).filter(g => g !== i.grade).map(g => `<a data-g="${g}" style="font-weight:400" title="${GRADES[g]}">${g}</a>`).join(" ｜ ") +
       `　<a data-e="1" style="font-weight:400">指派</a>　<a data-x="1" style="font-weight:400;color:var(--bad)">刪除</a></div>` +
+      (i.status === "待複查" ? `<div class="stbtns muted">複查：<a data-rv="1" style="font-weight:400">填寫複查結果</a></div><div class="row" data-rvform="1" style="display:none;margin:4px 0 0"><input class="inp" data-who placeholder="複查人" style="width:6em" value="${esc(localStorage.getItem("vide.insp.who") || "")}"><input class="inp" data-why placeholder="退回理由（通過可不填）" style="flex:1;min-width:6em"><button class="act" data-ok>通過並結案</button><button class="act" data-ng>退回</button></div>` : "") +
       `<div class="row" data-form="1" style="display:none;margin:4px 0 0"><input class="inp" data-owner placeholder="責任人" style="flex:1;min-width:6em" value="${esc(i.owner)}"><input type="date" class="inp" data-due value="${esc(i.due)}"><button class="act" data-save>儲存</button></div>`;
     d.querySelectorAll("a[data-sheet]").forEach(el => el.onclick = guard(() => openSheet(el.dataset.sheet)));
     d.querySelectorAll("a[data-s]").forEach(el => el.onclick = guard(async () => {
@@ -548,6 +549,23 @@ async function listIssues() {
     d.querySelectorAll("a[data-g]").forEach(el => el.onclick = guard(async () => {
       await saveIssue(i, { grade: el.dataset.g }); log("分級更新：", i.title, "→", el.dataset.g); await listIssues();
     }));
+    const rvf = d.querySelector("[data-rvform]");
+    if (rvf) {
+      d.querySelector("a[data-rv]").onclick = () => { rvf.style.display = rvf.style.display === "none" ? "flex" : "none"; };
+      const review = ok => guard(async () => {
+        const who = rvf.querySelector("[data-who]").value.trim(), why = rvf.querySelector("[data-why]").value.trim();
+        if (!who) return log("請填複查人");
+        if (!ok && !why) return log("退回請填理由");
+        try { localStorage.setItem("vide.insp.who", who); } catch (e) {}
+        const rec = `〔複查 ${today()} ${who.replace(/[〔〕⟦⟧]/g, "")} ${ok ? "通過" : "退回：" + why.replace(/[〔〕⟦⟧]/g, "")}〕`;
+        const st = ok ? "已結案" : "處理中";
+        await saveIssue(i, { status: st, note: [i.note, rec].filter(Boolean).join(" ") });
+        if (i.todo) { try { await tc("PUT", `/todos/${i.todo}`, { status: TODO_ST[st] }); } catch (e) { log("待辦同步失敗：", String(e)); } }
+        log("複查", ok ? "通過" : "退回", "：", i.title); await listIssues();
+      });
+      rvf.querySelector("[data-ok]").onclick = review(true);
+      rvf.querySelector("[data-ng]").onclick = review(false);
+    }
     const form = d.querySelector("[data-form]");
     d.querySelector("a[data-e]").onclick = () => { form.style.display = form.style.display === "none" ? "flex" : "none"; };
     d.querySelector("[data-save]").onclick = guard(async () => {
