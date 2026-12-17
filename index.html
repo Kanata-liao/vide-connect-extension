@@ -54,6 +54,7 @@
   <button data-t="floors">樓層</button>
   <button data-t="seq">工序</button>
   <button data-t="issues">問題</button>
+  <button data-t="insp">巡檢</button>
   <button data-t="model">模型</button>
   <button data-t="props">屬性</button>
   <button data-t="views">視角</button>
@@ -185,6 +186,34 @@
   </div>
   <div id="issueSum" class="muted" style="margin-bottom:6px"></div>
   <div id="issues" class="box muted" style="max-height:300px">按「重新整理」。</div>
+</section>
+
+<section id="t-insp">
+  <h3 style="margin-top:0">巡檢</h3>
+  <div id="inspRun" class="box" style="max-height:none"></div>
+  <div id="inspMsg" class="muted" style="white-space:pre-line;margin-bottom:8px"></div>
+  <details id="inspSetup"><summary class="muted">路線與清單設定</summary>
+    <div class="muted" style="margin:6px 0">先把畫面調到要巡的位置（鏡頭、圖層），再按「新增站點」。站點會記下當時的鏡頭與圖層顯示。</div>
+    <input id="stName" class="inp" style="width:100%;margin-bottom:6px" placeholder="站點名稱（例：F3 東側走廊；含 F3 會對應樓層）">
+    <div class="row">
+      <select id="stTpl" class="inp"><option value="">套用範本…</option></select>
+    </div>
+    <textarea id="stItems" class="inp" style="width:100%;margin-bottom:6px" rows="5" placeholder="檢查項目，一行一項"></textarea>
+    <label id="stRecapWrap" class="muted" style="display:none;margin-bottom:6px"><input type="checkbox" id="stRecap"> 同時更新畫面（目前的鏡頭與圖層）</label>
+    <div class="row">
+      <button class="act" id="btnStopSave">新增站點</button>
+      <button class="act" id="btnStopCancel" style="display:none">取消編輯</button>
+    </div>
+    <div id="stList" class="box" style="max-height:260px"></div>
+  </details>
+  <details><summary class="muted">巡檢紀錄</summary>
+    <div id="inspRecs" class="box" style="margin-top:6px"></div>
+    <div class="row">
+      <button class="act" id="btnInspExport">匯出紀錄 CSV</button>
+      <button class="act" id="btnInspClear">清除全部紀錄</button>
+    </div>
+    <textarea id="inspText" class="inp" rows="3" style="width:100%;box-sizing:border-box" placeholder="匯出後內容會出現在這裡，可全選貼到 Excel"></textarea>
+  </details>
 </section>
 
 <section id="t-model">
@@ -823,6 +852,208 @@ $("btnSchClear").onclick = guard(async () => {
   $("schText").value = "";
   $("schMsg").textContent = "已清除排程，恢復預設順序。";
 });
+
+// ---- 巡檢（路線站點＋查驗清單）----
+// 站點 = 鏡頭 + 圖層顯示 + 檢查項目。資料依模型組合記在這台電腦；不合格項目轉成「問題」。
+const INSP_TEMPLATES = {
+  "結構": ["鋼筋間距與保護層符合圖面", "模板尺寸、垂直度與支撐", "混凝土表面無蜂窩、冷縫", "預埋件與開孔位置", "柱樑尺寸與軸線位置"],
+  "防水": ["防水層連續、無破損", "轉角與管根收邊", "泛水高度符合圖面", "排水坡度與落水頭", "試水無滲漏"],
+  "機電": ["管線路徑與圖面一致", "支撐間距與固定", "穿牆套管與防火填塞", "設備位置與維修空間", "標示與色別"],
+  "裝修": ["牆面平整與垂直", "地坪高程與坡度", "門窗尺寸與開關", "天花高度與開孔", "成品保護"],
+  "安全衛生": ["開口與邊緣防護", "臨時照明與動線", "護欄與安全網", "消防器材配置", "堆放物整齊、不阻擋通道"]
+};
+const INSP_R = { ok: "合格", ng: "不合格", na: "不適用", "": "未檢" };
+let insp = { key: null, stops: [], records: [], run: null, editing: null, busy: false };
+const inspSave = () => { try { localStorage.setItem(insp.key, JSON.stringify({ stops: insp.stops, records: insp.records, run: insp.run })); } catch (e) {} };
+const inspMsg = t => { $("inspMsg").textContent = t; };
+async function inspInit() {
+  const key = "vide.insp." + (await loadedModels()).map(m => m.id).sort().join(",");
+  if (insp.key === key) return;
+  insp.key = key; insp.editing = null;
+  let d = {}; try { d = JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) {}
+  insp.stops = d.stops || []; insp.records = d.records || []; insp.run = d.run || null;
+  inspRender();
+}
+async function inspSnapshot() {
+  const vis = {};
+  for (const m of await loadedModels()) (await API.viewer.getLayers(m.id)).forEach(l => { vis[l.name || l.id] = l.visible !== false; });
+  return { cam: await API.viewer.getCamera(), vis };
+}
+async function inspGo(stop) {
+  for (const m of await loadedModels()) {
+    const arr = (await API.viewer.getLayers(m.id)).filter(l => (l.name || l.id) in stop.vis).map(l => Object.assign({}, l, { visible: stop.vis[l.name || l.id] }));
+    if (arr.length) await API.viewer.setLayersVisibility(m.id, arr);
+  }
+  await API.viewer.setCamera(stop.cam, { animationTime: 600 });
+}
+const inspFloor = name => { const m = /F0*(\d{1,3})/i.exec(name); return m ? +m[1] : 0; };
+const inspRes = (run, s) => {
+  const rs = run.res[s.id] || (run.res[s.id] = []);
+  while (rs.length < s.items.length) rs.push({ r: "", note: "", grade: "B", issued: false });
+  return rs;
+};
+
+function inspRender() {
+  const L = $("stList");
+  L.innerHTML = insp.stops.length ? "" : '<span class="muted">尚無站點。</span>';
+  insp.stops.forEach((s, i) => {
+    const d = document.createElement("div"); d.className = "issue";
+    d.innerHTML = `<b>${i + 1}. ${esc(s.name)}</b> <span class="muted">（${s.items.length} 項）</span><div class="stbtns muted"><a data-go>前往</a> ｜ <a data-up>上移</a> ｜ <a data-dn>下移</a> ｜ <a data-ed>編輯</a> ｜ <a data-x style="color:var(--bad)">刪除</a></div>`;
+    d.querySelector("[data-go]").onclick = guard(() => inspGo(s));
+    d.querySelector("[data-up]").onclick = () => { if (i) { [insp.stops[i - 1], insp.stops[i]] = [insp.stops[i], insp.stops[i - 1]]; inspSave(); inspRender(); } };
+    d.querySelector("[data-dn]").onclick = () => { if (i < insp.stops.length - 1) { [insp.stops[i + 1], insp.stops[i]] = [insp.stops[i], insp.stops[i + 1]]; inspSave(); inspRender(); } };
+    d.querySelector("[data-ed]").onclick = () => {
+      insp.editing = s.id; $("stName").value = s.name; $("stItems").value = s.items.join("\n");
+      $("btnStopSave").textContent = "儲存修改"; $("btnStopCancel").style.display = ""; $("stRecapWrap").style.display = ""; $("stRecap").checked = false;
+      $("inspSetup").open = true;
+    };
+    const del = d.querySelector("[data-x]");
+    del.onclick = () => {
+      if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "再按一次確認刪除"; return; }
+      insp.stops.splice(i, 1); inspSave(); inspRender();
+    };
+    L.appendChild(d);
+  });
+  const count = (rec, k) => rec.stops.reduce((n, st) => n + st.items.filter(x => x.r === k).length, 0);
+  $("inspRecs").innerHTML = insp.records.length
+    ? insp.records.slice().reverse().map(r => `<div class="issue"><b>${esc(r.date)}</b> ${esc(r.who || "")}<div class="muted">合格 ${count(r, "ok")}　不合格 ${count(r, "ng")}　不適用 ${count(r, "na")}　未檢 ${count(r, "")}　（${r.stops.length} 站）</div></div>`).join("")
+    : '<span class="muted">尚無紀錄。</span>';
+  inspRenderRun();
+}
+
+function inspRenderRun() {
+  const box = $("inspRun"), run = insp.run;
+  if (!run) {
+    box.innerHTML = `<div class="row"><input id="inspWho" class="inp" placeholder="巡檢人" style="flex:1;min-width:6em" value="${esc(localStorage.getItem("vide.insp.who") || "")}"><button class="act" id="btnInspStart">開始巡檢</button></div>` +
+      `<div class="muted">${insp.stops.length ? `共 ${insp.stops.length} 站，依序前往並逐項查驗。` : "請先在下方「路線與清單設定」新增站點。"}</div>`;
+    $("btnInspStart").onclick = guard(inspStart);
+    return;
+  }
+  run.at = Math.min(run.at, insp.stops.length - 1);
+  const s = insp.stops[run.at];
+  if (!s) { insp.run = null; inspSave(); return inspRenderRun(); }
+  const rs = inspRes(run, s);
+  const last = run.at === insp.stops.length - 1;
+  box.innerHTML = `<div style="font-weight:600;margin-bottom:6px">第 ${run.at + 1} / ${insp.stops.length} 站：${esc(s.name)}</div>` +
+    s.items.map((it, i) => {
+      const r = rs[i];
+      const radio = (v, t) => `<label class="chk" style="margin-right:10px"><input type="radio" name="ir${i}" value="${v}" ${r.r === v ? "checked" : ""}> ${t}</label>`;
+      return `<div class="issue" data-i="${i}"><div>${i + 1}. ${esc(it)}${r.issued ? ' <span class="tag">已建立問題</span>' : ""}</div>` +
+        `<div class="row" style="margin:4px 0 0">${radio("ok", "合格")}${radio("ng", "不合格")}${radio("na", "不適用")}</div>` +
+        (r.r === "ng" ? `<div class="row" style="margin:4px 0 0"><select class="inp" data-grade><option value="A" ${r.grade === "A" ? "selected" : ""}>A 需設計判斷</option><option value="B" ${r.grade === "B" ? "selected" : ""}>B 現場可處理</option><option value="C" ${r.grade === "C" ? "selected" : ""}>C 僅記錄</option></select><input class="inp" data-note placeholder="說明（選填）" style="flex:1;min-width:6em" value="${esc(r.note)}"></div>` : "") + `</div>`;
+    }).join("") +
+    `<div class="row" style="margin-top:8px"><button class="act" id="btnInspPrev">◀ 上一站</button><button class="act" id="btnInspGo">回到此站畫面</button></div>` +
+    `<div class="row"><button class="act" id="btnInspNext">${last ? "完成此站並結束" : "完成此站並下一站 ▶"}</button><button class="act" id="btnInspEnd">結束巡檢</button></div>`;
+  box.querySelectorAll("[data-i]").forEach(row => {
+    const i = +row.dataset.i;
+    row.querySelectorAll("input[type=radio]").forEach(rd => rd.onchange = () => { rs[i].r = rd.value; inspSave(); inspRenderRun(); });
+    const g = row.querySelector("[data-grade]"), n = row.querySelector("[data-note]");
+    if (g) g.onchange = () => { rs[i].grade = g.value; inspSave(); };
+    if (n) n.oninput = () => { rs[i].note = n.value; inspSave(); };
+  });
+  $("btnInspPrev").onclick = guard(async () => { if (run.at > 0) { run.at--; inspSave(); inspRenderRun(); await inspGo(insp.stops[run.at]); } });
+  $("btnInspGo").onclick = guard(() => inspGo(s));
+  $("btnInspNext").onclick = guard(() => inspFinishStop(false));
+  $("btnInspEnd").onclick = guard(() => inspFinishStop(true));
+}
+
+async function inspStart() {
+  await inspInit();
+  if (!insp.stops.length) return inspMsg("請先新增站點。");
+  const who = ($("inspWho").value || "").trim();
+  try { localStorage.setItem("vide.insp.who", who); } catch (e) {}
+  insp.run = { who, date: today(), at: 0, res: {} };
+  inspSave(); inspMsg(""); inspRenderRun();
+  await inspGo(insp.stops[0]);
+}
+
+// 完成目前站點：把不合格且尚未建立的項目轉成問題（視角），再前進或結束
+async function inspFinishStop(end) {
+  if (insp.busy) return;
+  insp.busy = true;
+  try {
+    const run = insp.run, s = insp.stops[run.at], rs = inspRes(run, s);
+    const todo = s.items.map((it, i) => [it, rs[i]]).filter(([, r]) => r.r === "ng" && !r.issued);
+    let made = 0;
+    if (todo.length) {
+      await inspGo(s);
+      for (const [it, r] of todo) {
+        const note = [r.note, `巡檢：${run.who || "未填"} ${run.date}`].filter(Boolean).join(" ");
+        await API.view.createView({ name: issueName(inspFloor(s.name), "中", "未處理", r.grade, `${s.name}：${it}`), description: buildDesc(note, "", "", null) });
+        r.issued = true; made++; inspSave();
+        inspMsg(`已建立 ${made} / ${todo.length} 筆問題…`);
+      }
+    }
+    const open = rs.filter(r => !r.r).length;
+    const note = (made ? `本站建立 ${made} 筆問題。` : "") + (open ? `本站有 ${open} 項未檢。` : "");
+    if (end || run.at >= insp.stops.length - 1) {
+      inspFinalize();
+      inspMsg(`巡檢完成，紀錄已存。${note}${made ? "\n問題可到「問題」分頁查看。" : ""}`);
+    } else {
+      run.at++; inspSave(); inspRenderRun();
+      inspMsg(note);
+      await inspGo(insp.stops[run.at]);
+    }
+  } finally { insp.busy = false; }
+}
+function inspFinalize() {
+  const run = insp.run;
+  const stops = insp.stops.filter(s => run.res[s.id]).map(s => {
+    const rs = inspRes(run, s);
+    return { name: s.name, items: s.items.map((it, i) => ({ item: it, r: rs[i].r, note: rs[i].note, grade: rs[i].r === "ng" ? rs[i].grade : "", issued: !!rs[i].issued })) };
+  });
+  insp.records.push({ date: run.date, who: run.who, stops });
+  if (insp.records.length > 50) insp.records.shift();
+  insp.run = null; inspSave(); inspRender();
+}
+
+$("stTpl").innerHTML += Object.keys(INSP_TEMPLATES).map(k => `<option>${k}</option>`).join("");
+$("stTpl").onchange = () => { const t = INSP_TEMPLATES[$("stTpl").value]; if (t) $("stItems").value = t.join("\n"); $("stTpl").value = ""; };
+function inspResetForm() {
+  insp.editing = null; $("stName").value = ""; $("stItems").value = "";
+  $("btnStopSave").textContent = "新增站點"; $("btnStopCancel").style.display = "none"; $("stRecapWrap").style.display = "none";
+}
+$("btnStopCancel").onclick = inspResetForm;
+$("btnStopSave").onclick = guard(async () => {
+  await inspInit();
+  const name = $("stName").value.trim(), items = $("stItems").value.split("\n").map(x => x.trim()).filter(Boolean);
+  if (!name) return inspMsg("請輸入站點名稱。");
+  if (!items.length) return inspMsg("請輸入至少一個檢查項目，或先套用範本。");
+  const cur = insp.stops.find(x => x.id === insp.editing);
+  if (cur) {
+    cur.name = name; cur.items = items;
+    if ($("stRecap").checked) Object.assign(cur, await inspSnapshot());
+    inspMsg(`已更新站點：${name}`);
+  } else {
+    insp.stops.push(Object.assign({ id: "s" + Date.now().toString(36), name, items }, await inspSnapshot()));
+    inspMsg(`已新增站點：${name}（共 ${insp.stops.length} 站）`);
+  }
+  inspSave(); inspResetForm(); inspRender();
+});
+$("btnInspExport").onclick = guard(async () => {
+  await inspInit();
+  const rows = [["日期", "巡檢人", "站點", "檢查項目", "結果", "分級", "說明", "已建問題"]];
+  insp.records.forEach(r => r.stops.forEach(st => st.items.forEach(x => rows.push([r.date, r.who || "", st.name, x.item, INSP_R[x.r], x.grade, x.note, x.issued ? "是" : ""]))));
+  if (rows.length === 1) return inspMsg("還沒有巡檢紀錄。");
+  const safe = rows.map(r => r.map(schSafe));
+  const csv = safe.map(r => r.map(v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "巡檢紀錄.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $("inspText").value = safe.map(r => r.join("\t")).join("\n");
+  inspMsg(`已匯出 ${rows.length - 1} 列。若沒有下載，可全選下方文字框貼到 Excel。`);
+});
+$("btnInspClear").onclick = guard(async () => {
+  await inspInit();
+  const b = $("btnInspClear");
+  if (b.dataset.arm !== "1") { b.dataset.arm = "1"; b.textContent = "再按一次確認清除"; return; }
+  b.dataset.arm = ""; b.textContent = "清除全部紀錄";
+  insp.records = []; inspSave(); inspRender();
+});
+// 切到「巡檢」分頁時才讀取（需要已載入模型）
+document.querySelector('#tabs button[data-t="insp"]').addEventListener("click", guard(inspInit));
 
 // ---- 屬性 ----
 async function selectedObjects() {
