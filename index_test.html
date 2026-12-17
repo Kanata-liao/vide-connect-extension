@@ -41,6 +41,11 @@
   .stbtns a { cursor:pointer; color:var(--brand); }
   .tag.gr-A { background:#fde4e1; color:var(--bad); } .tag.gr-B { background:#fff1d6; color:#9a6700; } .tag.gr-C { background:#eef0f3; color:var(--mute); }
   .over { color:var(--bad); font-weight:600; }
+  .subnav { display:flex; gap:6px; margin:0 0 10px; }
+  .subnav button { padding:4px 14px; border:1px solid var(--line); border-radius:99px; background:#fff; color:var(--mute); cursor:pointer; font:inherit; }
+  .subnav button.on { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
+  .pane { display:none; } .pane.on { display:block; }
+  details.more > summary { cursor:pointer; color:var(--mute); margin:2px 0 8px; }
   @media (max-width: 360px) { th, td { display:block; width:auto; } th { border:0; padding-bottom:0; } }
 </style>
 </head>
@@ -50,20 +55,101 @@
   <span id="status" class="pill">連線中…</span>
 </header>
 <nav id="tabs">
-  <button data-t="project" class="on">專案</button>
-  <button data-t="floors">樓層</button>
+  <button data-t="site" class="on">回報</button>
   <button data-t="seq">工序</button>
-  <button data-t="issues">問題</button>
-  <button data-t="insp">巡檢</button>
-  <button data-t="sheets">圖紙</button>
-  <button data-t="model">模型</button>
-  <button data-t="props">屬性</button>
-  <button data-t="views">視角</button>
+  <button data-t="floors">樓層</button>
   <button data-t="report">週報</button>
   <button data-t="bid">標案</button>
+  <button data-t="more">更多</button>
 </nav>
 
-<section id="t-project" class="on">
+
+<section id="t-site" class="on">
+  <div class="subnav"><button data-s="issues" class="on">問題</button><button data-s="insp">巡檢</button><button data-s="sheets">圖紙</button></div>
+  <div class="pane on" id="p-issues">
+  <h3 style="margin-top:0">新增問題</h3>
+  <div id="pickInfo" class="muted" style="margin-bottom:6px">① 先在 3D 檢視器點一下問題位置。</div>
+  <input id="iTitle" class="inp" style="width:100%;margin-bottom:6px" placeholder="② 問題標題（例：天花板漏水）">
+  <div class="row">
+    <select id="iFloor" class="inp"><option value="0">全區（未讀取樓層）</option></select>
+    <select id="iGrade" class="inp" style="flex:1"><option value="">分級：之後再定</option><option value="A">A 需設計判斷</option><option value="B" selected>B 現場可處理</option><option value="C">C 僅記錄</option></select>
+  </div>
+  <details class="more"><summary>更多欄位（優先、圖號、責任人、期限、說明）</summary>
+    <div class="row">
+      <select id="iPri" class="inp"><option>高</option><option selected>中</option><option>低</option></select>
+      <select id="iSheet" class="inp sheetSel" style="flex:1"><option value="">圖號：無</option></select>
+    </div>
+    <div class="row">
+      <input id="iOwner" class="inp" placeholder="責任人（選填）" style="flex:1;min-width:6em">
+      <input id="iDue" type="date" class="inp" title="期限（選填）">
+    </div>
+    <textarea id="iNote" class="inp" style="width:100%;margin-bottom:6px" rows="2" placeholder="說明（選填）"></textarea>
+    <label class="muted" style="display:block;margin-bottom:6px"><input type="checkbox" id="iTodo"> 同步建立 Connect 待辦（需先授權，見「更多 → 專案」）</label>
+  </details>
+  <div class="row"><button class="act" id="btnIssueAdd">③ 建立問題</button></div>
+  <h3>問題清單</h3>
+  <div class="row">
+    <select id="fStatus" class="inp"><option value="open" selected>未結案</option><option value="">全部狀態</option><option>未處理</option><option>處理中</option><option>待複查</option><option>已結案</option></select>
+    <select id="fFloor" class="inp"><option value="">全部樓層</option></select>
+    <button class="act" id="btnIssueList">重新整理</button>
+  </div>
+  <details class="more"><summary>更多篩選</summary>
+    <div class="row">
+      <select id="fGrade" class="inp"><option value="">全部分級</option><option value="A">A 需設計判斷</option><option value="B">B 現場可處理</option><option value="C">C 僅記錄</option><option value="-">未分級</option></select>
+      <label class="chk"><input type="checkbox" id="fOver"> 只看逾期</label>
+      <input id="fSearch" class="inp" placeholder="搜尋標題／說明／責任人" style="flex:1;min-width:6em">
+    </div>
+  </details>
+  <div id="issueSum" class="muted" style="margin-bottom:6px"></div>
+  <div id="issues" class="box muted" style="max-height:300px">按「重新整理」。</div>
+  </div>
+  <div class="pane" id="p-insp">
+  <h3 style="margin-top:0">巡檢</h3>
+  <div id="inspRun" class="box" style="max-height:none"></div>
+  <div id="inspMsg" class="muted" style="white-space:pre-line;margin-bottom:8px"></div>
+  <details id="inspSetup"><summary class="muted">路線與清單設定</summary>
+    <div class="muted" style="margin:6px 0">先把畫面調到要巡的位置（鏡頭、圖層），再按「新增站點」。站點會記下當時的鏡頭與圖層顯示。</div>
+    <input id="stName" class="inp" style="width:100%;margin-bottom:6px" placeholder="站點名稱（例：F3 東側走廊；含 F3 會對應樓層）">
+    <div class="row">
+      <select id="stSheet" class="inp sheetSel" style="width:100%"><option value="">對應圖號：無</option></select>
+    </div>
+    <div class="row">
+      <select id="stTpl" class="inp"><option value="">套用範本…</option></select>
+    </div>
+    <textarea id="stItems" class="inp" style="width:100%;margin-bottom:6px" rows="5" placeholder="檢查項目，一行一項"></textarea>
+    <label id="stRecapWrap" class="muted" style="display:none;margin-bottom:6px"><input type="checkbox" id="stRecap"> 同時更新畫面（目前的鏡頭與圖層）</label>
+    <div class="row">
+      <button class="act" id="btnStopSave">新增站點</button>
+      <button class="act" id="btnStopCancel" style="display:none">取消編輯</button>
+    </div>
+    <div id="stList" class="box" style="max-height:260px"></div>
+  </details>
+  <details><summary class="muted">巡檢紀錄</summary>
+    <div id="inspRecs" class="box" style="margin-top:6px"></div>
+    <div class="row">
+      <button class="act" id="btnInspExport">匯出紀錄 CSV</button>
+      <button class="act" id="btnInspClear">清除全部紀錄</button>
+    </div>
+    <textarea id="inspText" class="inp" rows="3" style="width:100%;box-sizing:border-box" placeholder="匯出後內容會出現在這裡，可全選貼到 Excel"></textarea>
+  </details>
+  </div>
+  <div class="pane" id="p-sheets">
+  <h3 style="margin-top:0">圖紙對照</h3>
+  <div class="muted" style="margin-bottom:6px">把圖號和 Connect 的圖檔連結對起來。在 Connect 檔案頁開啟該圖（PDF、DWG 皆可），複製網址列貼到下方。問題與巡檢站點可指定圖號，之後一鍵開圖。</div>
+  <div class="row">
+    <input id="shNo" class="inp" placeholder="圖號（例：A-101）" style="width:8em">
+    <input id="shName" class="inp" placeholder="圖名（選填）" style="flex:1;min-width:6em">
+  </div>
+  <input id="shUrl" class="inp" style="width:100%;margin-bottom:6px" placeholder="Connect 圖檔連結（https://web.connect.trimble.com/…）">
+  <div class="row"><button class="act" id="btnSheetAdd">加入圖紙</button></div>
+  <div id="shMsg" class="muted" style="margin-bottom:6px"></div>
+  <div id="shList" class="box" style="max-height:300px"></div>
+  </div>
+</section>
+
+<section id="t-more">
+  <div class="subnav"><button data-s="project" class="on">專案</button><button data-s="model">模型</button><button data-s="props">屬性</button><button data-s="views">視角</button></div>
+  <div class="pane on" id="p-project">
   <dl>
     <dt>宿主</dt><dd id="host">-</dd>
     <dt>專案名稱</dt><dd id="pname">-</dd>
@@ -80,11 +166,43 @@
     <button id="btnTodoProbe">測試待辦 API</button>
     <button class="act" id="btnMenu">設定左側選單</button>
   </div>
+  <div id="shBox" style="display:none">
   <h3>共用資料（專案檔案）</h3>
   <div class="row"><button class="act" id="btnShSync">同步巡檢與進度</button></div>
   <div id="shMsg" class="muted" style="white-space:pre-line">把這個模型的巡檢站點、巡檢紀錄、實際進度、WBS 排程與圖紙清單，和專案根目錄的「VIDE共用資料.json」合併。第一次需在 Connect 跳出的授權提示按「允許」。</div>
+  </div>
   <h3>事件記錄</h3>
   <div id="log"></div>
+  </div>
+  <div class="pane" id="p-model">
+  <div class="row">
+    <button class="act" id="btnModels">列出模型</button>
+    <button class="act" id="btnLayers">列出圖層</button>
+    <button class="act" id="btnShowAll">顯示全部</button>
+  </div>
+  <div id="models" class="box muted">按「列出模型」讀取已載入的模型。</div>
+  <h3>圖層（點選切換顯示）</h3>
+  <div id="layers" class="box muted">按「列出圖層」。</div>
+  </div>
+  <div class="pane" id="p-props">
+  <div class="row">
+    <button class="act" id="btnSel">讀取選取物件屬性</button>
+    <button class="act" id="btnIso">隔離選取物件</button>
+    <button class="act" id="btnFocus">縮放到選取</button>
+  </div>
+  <div id="props" class="box muted">先在 3D 檢視器點選物件，再按「讀取選取物件屬性」。</div>
+  </div>
+  <div class="pane" id="p-views">
+  <div class="row">
+    <button class="act" id="btnTop">俯視</button>
+    <button class="act" id="btnFront">前視</button>
+    <button class="act" id="btnSnap">截圖</button>
+    <button class="act" id="btnNewView">存成新視角</button>
+    <button class="act" id="btnViews">列出視角</button>
+  </div>
+  <div id="views" class="box muted">按「列出視角」讀取專案已存的視角，點名稱即可跳轉。</div>
+  <div id="snap"></div>
+  </div>
 </section>
 
 <section id="t-floors">
@@ -195,115 +313,11 @@
   </details>
 </section>
 
-<section id="t-issues">
-  <h3 style="margin-top:0">新增問題</h3>
-  <div id="pickInfo" class="muted" style="margin-bottom:6px">① 先在 3D 檢視器點一下問題位置。</div>
-  <div class="row">
-    <select id="iFloor" class="inp"><option value="0">全區（未讀取樓層）</option></select>
-    <select id="iPri" class="inp"><option>高</option><option selected>中</option><option>低</option></select>
-  </div>
-  <div class="row">
-    <select id="iGrade" class="inp" style="width:100%"><option value="">分級：之後再定</option><option value="A">A 需設計判斷</option><option value="B" selected>B 現場可處理</option><option value="C">C 僅記錄</option></select>
-  </div>
-  <div class="row">
-    <select id="iSheet" class="inp sheetSel" style="width:100%"><option value="">圖號：無</option></select>
-  </div>
-  <div class="row">
-    <input id="iOwner" class="inp" placeholder="責任人（選填）" style="flex:1;min-width:6em">
-    <input id="iDue" type="date" class="inp" title="期限（選填）">
-  </div>
-  <input id="iTitle" class="inp" style="width:100%;margin-bottom:6px" placeholder="② 問題標題（例：天花板漏水）">
-  <textarea id="iNote" class="inp" style="width:100%;margin-bottom:6px" rows="2" placeholder="說明（選填）"></textarea>
-  <label class="muted" style="display:block;margin-bottom:6px"><input type="checkbox" id="iTodo" checked> 同步建立 Connect 待辦（需先授權，見「專案」分頁）</label>
-  <div class="row"><button class="act" id="btnIssueAdd">③ 建立問題（存成視角並標註）</button></div>
-  <h3>問題清單</h3>
-  <div class="row">
-    <select id="fFloor" class="inp"><option value="">全部樓層</option></select>
-    <select id="fStatus" class="inp"><option value="">全部狀態</option><option>未處理</option><option>處理中</option><option>待複查</option><option>已結案</option></select>
-    <select id="fGrade" class="inp"><option value="">全部分級</option><option value="A">A 需設計判斷</option><option value="B">B 現場可處理</option><option value="C">C 僅記錄</option><option value="-">未分級</option></select>
-    <label class="chk"><input type="checkbox" id="fOver"> 只看逾期</label>
-    <input id="fSearch" class="inp" placeholder="搜尋標題／說明／責任人" style="flex:1;min-width:6em">
-    <button class="act" id="btnIssueList">重新整理</button>
-  </div>
-  <div id="issueSum" class="muted" style="margin-bottom:6px"></div>
-  <div id="issues" class="box muted" style="max-height:300px">按「重新整理」。</div>
-</section>
 
-<section id="t-insp">
-  <h3 style="margin-top:0">巡檢</h3>
-  <div id="inspRun" class="box" style="max-height:none"></div>
-  <div id="inspMsg" class="muted" style="white-space:pre-line;margin-bottom:8px"></div>
-  <details id="inspSetup"><summary class="muted">路線與清單設定</summary>
-    <div class="muted" style="margin:6px 0">先把畫面調到要巡的位置（鏡頭、圖層），再按「新增站點」。站點會記下當時的鏡頭與圖層顯示。</div>
-    <input id="stName" class="inp" style="width:100%;margin-bottom:6px" placeholder="站點名稱（例：F3 東側走廊；含 F3 會對應樓層）">
-    <div class="row">
-      <select id="stSheet" class="inp sheetSel" style="width:100%"><option value="">對應圖號：無</option></select>
-    </div>
-    <div class="row">
-      <select id="stTpl" class="inp"><option value="">套用範本…</option></select>
-    </div>
-    <textarea id="stItems" class="inp" style="width:100%;margin-bottom:6px" rows="5" placeholder="檢查項目，一行一項"></textarea>
-    <label id="stRecapWrap" class="muted" style="display:none;margin-bottom:6px"><input type="checkbox" id="stRecap"> 同時更新畫面（目前的鏡頭與圖層）</label>
-    <div class="row">
-      <button class="act" id="btnStopSave">新增站點</button>
-      <button class="act" id="btnStopCancel" style="display:none">取消編輯</button>
-    </div>
-    <div id="stList" class="box" style="max-height:260px"></div>
-  </details>
-  <details><summary class="muted">巡檢紀錄</summary>
-    <div id="inspRecs" class="box" style="margin-top:6px"></div>
-    <div class="row">
-      <button class="act" id="btnInspExport">匯出紀錄 CSV</button>
-      <button class="act" id="btnInspClear">清除全部紀錄</button>
-    </div>
-    <textarea id="inspText" class="inp" rows="3" style="width:100%;box-sizing:border-box" placeholder="匯出後內容會出現在這裡，可全選貼到 Excel"></textarea>
-  </details>
-</section>
 
-<section id="t-sheets">
-  <h3 style="margin-top:0">圖紙對照</h3>
-  <div class="muted" style="margin-bottom:6px">把圖號和 Connect 的圖檔連結對起來。在 Connect 檔案頁開啟該圖（PDF、DWG 皆可），複製網址列貼到下方。問題與巡檢站點可指定圖號，之後一鍵開圖。</div>
-  <div class="row">
-    <input id="shNo" class="inp" placeholder="圖號（例：A-101）" style="width:8em">
-    <input id="shName" class="inp" placeholder="圖名（選填）" style="flex:1;min-width:6em">
-  </div>
-  <input id="shUrl" class="inp" style="width:100%;margin-bottom:6px" placeholder="Connect 圖檔連結（https://web.connect.trimble.com/…）">
-  <div class="row"><button class="act" id="btnSheetAdd">加入圖紙</button></div>
-  <div id="shMsg" class="muted" style="margin-bottom:6px"></div>
-  <div id="shList" class="box" style="max-height:300px"></div>
-</section>
 
-<section id="t-model">
-  <div class="row">
-    <button class="act" id="btnModels">列出模型</button>
-    <button class="act" id="btnLayers">列出圖層</button>
-    <button class="act" id="btnShowAll">顯示全部</button>
-  </div>
-  <div id="models" class="box muted">按「列出模型」讀取已載入的模型。</div>
-  <h3>圖層（點選切換顯示）</h3>
-  <div id="layers" class="box muted">按「列出圖層」。</div>
-</section>
 
-<section id="t-props">
-  <div class="row">
-    <button class="act" id="btnSel">讀取選取物件屬性</button>
-    <button class="act" id="btnIso">隔離選取物件</button>
-    <button class="act" id="btnFocus">縮放到選取</button>
-  </div>
-  <div id="props" class="box muted">先在 3D 檢視器點選物件，再按「讀取選取物件屬性」。</div>
-</section>
 
-<section id="t-views">
-  <div class="row">
-    <button class="act" id="btnTop">俯視</button>
-    <button class="act" id="btnFront">前視</button>
-    <button class="act" id="btnSnap">截圖</button>
-    <button class="act" id="btnNewView">存成新視角</button>
-    <button class="act" id="btnViews">列出視角</button>
-  </div>
-  <div id="views" class="box muted">按「列出視角」讀取專案已存的視角，點名稱即可跳轉。</div>
-  <div id="snap"></div>
-</section>
 
 <script src="https://components.connect.trimble.com/trimble-connect-workspace-api/index.js"></script>
 <script>
@@ -356,6 +370,7 @@ async function main() {
     $("host").textContent = (host && typeof host === "object") ? (host.type || host.name || host.host || JSON.stringify(host)) : String(host);
     await loadProject();
     await API.extension.setStatusMessage("VIDE extension ready");
+    runPaneHooks("issues");
   } catch (e) {
     $("status").textContent = "連線失敗"; $("status").className = "pill bad";
     log("error:", String(e));
@@ -561,7 +576,7 @@ async function listIssues() {
     : "";
   const items = all
     .filter(i => !ff || i.floor === +ff)
-    .filter(i => !fs || i.status === fs)
+    .filter(i => !fs || (fs === "open" ? i.status !== "已結案" : i.status === fs))
     .filter(i => !fg || (fg === "-" ? !i.grade : i.grade === fg))
     .filter(i => !fo || i.over)
     .filter(i => !q || (i.title + " " + i.note + " " + i.owner).toLowerCase().includes(q))
@@ -1393,7 +1408,6 @@ $("btnInspClear").onclick = guard(async () => {
   insp.records = []; inspSave(); inspRender();
 });
 // 切到「巡檢」分頁時才讀取（需要已載入模型）
-document.querySelector('#tabs button[data-t="insp"]').addEventListener("click", guard(inspInit));
 
 // ---- 圖紙對照 ----
 let sheets = [], sheetsKey = null;
@@ -1450,7 +1464,18 @@ $("btnSheetAdd").onclick = guard(async () => {
   $("shNo").value = ""; $("shName").value = ""; $("shUrl").value = "";
   m(`已加入圖紙：${no}（共 ${sheets.length} 張）`); sheetsRender();
 });
-["sheets", "issues", "insp"].forEach(t => document.querySelector(`#tabs button[data-t="${t}"]`).addEventListener("click", guard(sheetsLoad)));
+// 分頁與子分頁：切到時才載入該頁需要的資料
+const PANE_HOOKS = { issues: [sheetsLoad, () => listIssues()], insp: [inspInit, sheetsLoad], sheets: [sheetsLoad] };
+const runPaneHooks = name => (PANE_HOOKS[name] || []).forEach(f => guard(f)());
+document.querySelectorAll(".subnav").forEach(nav => nav.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+  nav.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+  nav.parentElement.querySelectorAll(":scope > .pane").forEach(pn => pn.classList.toggle("on", pn.id === "p-" + b.dataset.s));
+  runPaneHooks(b.dataset.s);
+})));
+document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => {
+  const act = document.querySelector(`#t-${b.dataset.t} > .pane.on`);
+  if (act) runPaneHooks(act.id.replace(/^p-/, ""));
+}));
 
 // ---- 屬性 ----
 async function selectedObjects() {
