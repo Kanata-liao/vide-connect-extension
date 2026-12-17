@@ -354,6 +354,7 @@ async function main() {
     await loadProject();
     await API.extension.setStatusMessage("VIDE extension ready");
     if (location.search.includes("probe")) {
+      for (let k = 0; k < 40; k++) { const m = await API.viewer.getModels("loaded"); if (m.length) break; await new Promise(r => setTimeout(r, 1000)); }
       for (const N of [1000, 4000, 16000, 64000, 256000]) {
         try {
           const nm = "[probe]" + N;
