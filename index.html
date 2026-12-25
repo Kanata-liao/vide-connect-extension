@@ -65,7 +65,7 @@
 
 
 <section id="t-site" class="on">
-  <div class="subnav"><button data-s="issues" class="on">問題</button><button data-s="insp">巡檢</button><button data-s="sheets">圖紙</button></div>
+  <div class="subnav"><button data-s="issues" class="on">問題</button><button data-s="insp">巡檢</button><button data-s="sheets">圖紙</button><button data-s="diary">日誌</button></div>
   <div class="pane on" id="p-issues">
   <h3 style="margin-top:0">新增問題</h3>
   <div id="pickInfo" class="muted" style="margin-bottom:6px">① 先在 3D 檢視器點一下問題位置。</div>
@@ -132,6 +132,31 @@
     </div>
     <textarea id="inspText" class="inp" rows="3" style="width:100%;box-sizing:border-box" placeholder="匯出後內容會出現在這裡，可全選貼到 Excel"></textarea>
   </details>
+  </div>
+  <div class="pane" id="p-diary">
+  <div class="row">
+    <input type="date" id="dyDate" class="inp">
+    <select id="dyWeather" class="inp"><option>晴</option><option>陰</option><option>雨</option><option>大雨停工</option></select>
+    <input id="dyWho" class="inp" style="flex:1;min-width:80px" placeholder="記錄人">
+  </div>
+  <textarea id="dyMan" rows="3" class="inp" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="人力，一行一個工種（例：模板工 6）"></textarea>
+  <textarea id="dyMat" rows="2" class="inp" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="機具／材料進場"></textarea>
+  <textarea id="dyWork" rows="4" class="inp" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="今日完成項目"></textarea>
+  <textarea id="dyNote" rows="2" class="inp" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="備註／待處理"></textarea>
+  <div class="row">
+    <button class="act" id="btnDyFill">帶入當日工項</button>
+    <button class="act" id="btnDyView">記下目前畫面</button>
+    <button class="act" id="btnDyGo" style="display:none">回到畫面</button>
+  </div>
+  <div id="dySum" class="muted" style="margin-bottom:6px"></div>
+  <div class="row">
+    <button class="act" id="btnDySave">儲存</button>
+    <button class="act" id="btnDyCsv">匯出 CSV</button>
+  </div>
+  <div id="dyMsg" class="muted" style="margin-bottom:6px"></div>
+  <textarea id="dyText" rows="4" readonly class="inp" style="width:100%;box-sizing:border-box;margin-bottom:6px;display:none"></textarea>
+  <div id="dyList" class="box">還沒有日誌。</div>
+  <div class="muted">只存在這台電腦的瀏覽器。週報會一併彙整。</div>
   </div>
   <div class="pane" id="p-sheets">
   <h3 style="margin-top:0">圖紙對照</h3>
@@ -255,7 +280,7 @@
   </div>
   <div id="rpMsg" class="muted" style="white-space:pre-line"></div>
   <textarea id="rpText" class="inp" rows="6" readonly style="display:none;width:100%;box-sizing:border-box"></textarea>
-  <div id="rpOut" class="box" style="max-height:480px">按「產生週報」。內容依目前載入的模型，彙整進度、問題與巡檢。</div>
+  <div id="rpOut" class="box" style="max-height:480px">按「產生週報」。內容依目前載入的模型，彙整進度、問題、巡檢與施工日誌。</div>
 </section>
 
 <section id="t-seq">
@@ -1204,6 +1229,9 @@ async function rpMake() {
   } catch (e) { ins.push("巡檢資料讀取失敗：" + String(e && e.message || e)); }
   sections.push({ h: "三、現場巡檢", lines: ins });
 
+  try { sections.push(await diarySection(from, to)); }
+  catch (e) { sections.push({ h: "四、施工日誌", lines: ["日誌資料讀取失敗：" + String(e && e.message || e)] }); }
+
   rpData = { title: `${(curProject && curProject.name) || "專案"} 週報`, range: `${from} ～ ${to}`, made: to, sections };
   $("rpOut").innerHTML = rpHtmlBody();
   $("rpMsg").textContent = "已產生。可複製文字貼到 LINE／信件，或下載 HTML 再列印成 PDF。";
@@ -1772,5 +1800,6 @@ $("btnShSync").onclick = guard(async () => {
 main();
 </script>
 <script src="bid.js?v=3"></script>
+<script src="diary.js?v=1"></script>
 </body>
 </html>
