@@ -1,8 +1,0 @@
-{
-  "url": "https://kanata-liao.github.io/vide-connect-extension/index_test.html",
-  "title": "VIDE 同步測試",
-  "description": "Prototype extension: shows project info and access token status.",
-  "icon": "https://kanata-liao.github.io/vide-connect-extension/icon.svg",
-  "extensionType": ["project", "3dviewer"],
-  "enabled": true
-}
