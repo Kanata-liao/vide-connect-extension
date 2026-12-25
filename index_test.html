@@ -42,7 +42,7 @@
   .tag.gr-A { background:#fde4e1; color:var(--bad); } .tag.gr-B { background:#fff1d6; color:#9a6700; } .tag.gr-C { background:#eef0f3; color:var(--mute); }
   .over { color:var(--bad); font-weight:600; }
   .subnav { display:flex; gap:6px; margin:0 0 10px; }
-  .subnav button { padding:4px 14px; border:1px solid var(--line); border-radius:99px; background:#fff; color:var(--mute); cursor:pointer; font:inherit; }
+  .subnav button { flex:1; white-space:nowrap; padding:4px 2px; border:1px solid var(--line); border-radius:99px; background:#fff; color:var(--mute); cursor:pointer; font:inherit; }
   .subnav button.on { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
   .pane { display:none; } .pane.on { display:block; }
   details.more > summary { cursor:pointer; color:var(--mute); margin:2px 0 8px; }
@@ -65,7 +65,7 @@
 
 
 <section id="t-site" class="on">
-  <div class="subnav"><button data-s="issues" class="on">問題</button><button data-s="insp">巡檢</button><button data-s="sheets">圖紙</button></div>
+  <div class="subnav"><button data-s="issues" class="on">問題</button><button data-s="insp">巡檢</button><button data-s="sheets">圖紙</button><button data-s="diary">日誌</button></div>
   <div class="pane on" id="p-issues">
   <h3 style="margin-top:0">新增問題</h3>
   <div id="pickInfo" class="muted" style="margin-bottom:6px">① 先在 3D 檢視器點一下問題位置。</div>
@@ -132,6 +132,31 @@
     </div>
     <textarea id="inspText" class="inp" rows="3" style="width:100%;box-sizing:border-box" placeholder="匯出後內容會出現在這裡，可全選貼到 Excel"></textarea>
   </details>
+  </div>
+  <div class="pane" id="p-diary">
+  <div class="row">
+    <input type="date" id="dyDate" class="inp">
+    <select id="dyWeather" class="inp"><option>晴</option><option>陰</option><option>雨</option><option>大雨停工</option></select>
+    <input id="dyWho" class="inp" style="flex:1;min-width:80px" placeholder="記錄人">
+  </div>
+  <textarea id="dyMan" rows="3" class="inp" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="人力，一行一個工種（例：模板工 6）"></textarea>
+  <textarea id="dyMat" rows="2" class="inp" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="機具／材料進場"></textarea>
+  <textarea id="dyWork" rows="4" class="inp" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="今日完成項目"></textarea>
+  <textarea id="dyNote" rows="2" class="inp" style="width:100%;box-sizing:border-box;margin-bottom:6px" placeholder="備註／待處理"></textarea>
+  <div class="row">
+    <button class="act" id="btnDyFill">帶入當日工項</button>
+    <button class="act" id="btnDyView">記下目前畫面</button>
+    <button class="act" id="btnDyGo" style="display:none">回到畫面</button>
+  </div>
+  <div id="dySum" class="muted" style="margin-bottom:6px"></div>
+  <div class="row">
+    <button class="act" id="btnDySave">儲存</button>
+    <button class="act" id="btnDyCsv">匯出 CSV</button>
+  </div>
+  <div id="dyMsg" class="muted" style="margin-bottom:6px"></div>
+  <textarea id="dyText" rows="4" readonly class="inp" style="width:100%;box-sizing:border-box;margin-bottom:6px;display:none"></textarea>
+  <div id="dyList" class="box">還沒有日誌。</div>
+  <div class="muted">只存在這台電腦的瀏覽器。週報會一併彙整。</div>
   </div>
   <div class="pane" id="p-sheets">
   <h3 style="margin-top:0">圖紙對照</h3>
@@ -255,7 +280,7 @@
   </div>
   <div id="rpMsg" class="muted" style="white-space:pre-line"></div>
   <textarea id="rpText" class="inp" rows="6" readonly style="display:none;width:100%;box-sizing:border-box"></textarea>
-  <div id="rpOut" class="box" style="max-height:480px">按「產生週報」。內容依目前載入的模型，彙整進度、問題與巡檢。</div>
+  <div id="rpOut" class="box" style="max-height:480px">按「產生週報」。內容依目前載入的模型，彙整進度、問題、巡檢與施工日誌。</div>
 </section>
 
 <section id="t-seq">
@@ -1204,6 +1229,9 @@ async function rpMake() {
   } catch (e) { ins.push("巡檢資料讀取失敗：" + String(e && e.message || e)); }
   sections.push({ h: "三、現場巡檢", lines: ins });
 
+  try { sections.push(await diarySection(from, to)); }
+  catch (e) { sections.push({ h: "四、施工日誌", lines: ["日誌資料讀取失敗：" + String(e && e.message || e)] }); }
+
   rpData = { title: `${(curProject && curProject.name) || "專案"} 週報`, range: `${from} ～ ${to}`, made: to, sections };
   $("rpOut").innerHTML = rpHtmlBody();
   $("rpMsg").textContent = "已產生。可複製文字貼到 LINE／信件，或下載 HTML 再列印成 PDF。";
@@ -1542,6 +1570,13 @@ async function sheetsLoad() {
   }
   sheetsRender();
 }
+const sheetsDeadKey = () => sheetsKey.replace("vide.sheets.", "vide.sheets.dead.");
+function sheetsMarkDead(no) {
+  let d = {};
+  try { d = JSON.parse(localStorage.getItem(sheetsDeadKey()) || "{}"); } catch (e) {}
+  d[no] = Date.now();
+  try { localStorage.setItem(sheetsDeadKey(), JSON.stringify(d)); } catch (e) {}
+}
 const sheetsSave = () => { try { localStorage.setItem(sheetsKey, JSON.stringify(sheets)); } catch (e) {} };
 function sheetsRender() {
   document.querySelectorAll(".sheetSel").forEach(sel => {
@@ -1558,7 +1593,7 @@ function sheetsRender() {
     const del = d.querySelector("[data-x]");
     del.onclick = () => {
       if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "再按一次確認刪除"; return; }
-      sheets.splice(i, 1); sheetsSave(); sheetsRender();
+      sheetsMarkDead(x.no); sheets.splice(i, 1); sheetsSave(); sheetsRender();
     };
     L.appendChild(d);
   });
@@ -1581,7 +1616,7 @@ $("btnSheetAdd").onclick = guard(async () => {
   if (/[⟦⟧]/.test(no)) return m("圖號不能含 ⟦ ⟧。");
   if (!sheetOk(url)) return m("連結必須是 https 的 trimble.com 網址（從 Connect 網址列複製）。");
   if (sheets.some(s => s.no === no)) return m("圖號已存在，請先刪除舊的再加入。");
-  sheets.push({ no, name, url }); sheetsSave();
+  sheets.push({ no, name, url, t: Date.now() }); sheetsSave();
   $("shNo").value = ""; $("shName").value = ""; $("shUrl").value = "";
   m(`已加入圖紙：${no}（共 ${sheets.length} 張）`); sheetsRender();
 });
@@ -1658,9 +1693,7 @@ function shDeep(o, test, depth = 0) {
   if (typeof o === "object") for (const k of Object.keys(o)) { const v = o[k]; if (test(k, v)) return v; const r = shDeep(v, test, depth + 1); if (r !== undefined) return r; }
   return undefined;
 }
-let shStage = "";
 async function shRoot() {
-  shStage = "root";
   if (!curProject) curProject = await API.project.getProject();
   const direct = curProject.rootId || curProject.rootFolderId || (curProject.root && curProject.root.id);
   if (direct) return direct;
@@ -1669,7 +1702,6 @@ async function shRoot() {
   return info.rootId;
 }
 async function shFind(root) {
-  shStage = "find";
   let items = [];
   try {
     const r = await tc("GET", `/files/fs/snapshot?projectId=${curProject.id}&objectTypes=FILE&objectNames=${encodeURIComponent(SH_NAME)}`);
@@ -1681,7 +1713,6 @@ async function shFind(root) {
   return items[0] || null;
 }
 async function shRead(file) {
-  shStage = "read";
   const d = await tc("GET", `/files/fs/${file.id}/downloadurl`);
   if (!d.url) throw new Error("下載網址為空");
   const res = await fetch(d.url);
@@ -1689,7 +1720,6 @@ async function shRead(file) {
   return shParse(await res.text(), null);
 }
 async function shWrite(root, data) {
-  shStage = "write";
   const up = await tc("POST", `/files/fs/upload?parentId=${root}&parentType=FOLDER`, { name: SH_NAME, contents: [{ multipart: false }] });
   const url = shDeep(up, (k, v) => typeof v === "string" && /^https:\/\//.test(v));
   const uid = shDeep(up, (k, v) => k === "uploadId" && typeof v === "string") || up.id;
@@ -1730,10 +1760,13 @@ function shMerge(a, b) {
   const useA = (a.schT || 0) >= (b.schT || 0);
   return { stops, dead, records: records.slice(-50), act, sch: useA ? a.sch : b.sch, schT: Math.max(a.schT || 0, b.schT || 0) };
 }
-function shMergeSheets(a, b) {
-  const out = (a || []).slice(), has = new Set(out.map(x => x.no));
-  (b || []).forEach(x => { if (!has.has(x.no)) out.push(x); });
-  return out;
+// 同圖號取較新的一筆；刪除時間晚於新增時間者移除
+function shMergeSheets(a, b, deadA, deadB) {
+  const dead = Object.assign({}, deadB || {});
+  Object.entries(deadA || {}).forEach(([k, t]) => { dead[k] = Math.max(t, dead[k] || 0); });
+  const byNo = new Map();
+  (a || []).concat(b || []).forEach(x => { const l = byNo.get(x.no); if (!l || (x.t || 0) > (l.t || 0)) byNo.set(x.no, x); });
+  return { list: [...byNo.values()].filter(x => !dead[x.no] || (x.t || 0) > dead[x.no]), dead };
 }
 $("btnShSync").onclick = guard(async () => {
   const btn = $("btnShSync"); btn.disabled = true;
@@ -1750,10 +1783,11 @@ $("btnShSync").onclick = guard(async () => {
     const local = shLocal(ids);
     const merged = shMerge(local, rm);
     const sheetsLocal = shGet("vide.sheets." + curProject.id) || [];
-    const sheetsAll = shMergeSheets(sheetsLocal, remote && remote.sheets);
+    const sm = shMergeSheets(sheetsLocal, remote && remote.sheets, shGet("vide.sheets.dead." + curProject.id), remote && remote.sheetsDead);
+    const sheetsAll = sm.list;
     const out = Object.assign({ v: 1 }, remote || {});
     out.models = Object.assign({}, (remote && remote.models) || {});
-    out.models[ids] = merged; out.sheets = sheetsAll;
+    out.models[ids] = merged; out.sheets = sheetsAll; out.sheetsDead = sm.dead;
     out.saved = new Date().toISOString(); out.by = localStorage.getItem("vide.insp.who") || "";
     shMsg("上傳合併結果…");
     await shWrite(root, out);
@@ -1765,17 +1799,19 @@ $("btnShSync").onclick = guard(async () => {
     localStorage.setItem("vide.seq.sch." + ids, JSON.stringify(merged.sch || {}));
     localStorage.setItem("vide.seq.sch." + ids + ".t", String(merged.schT || 0));
     localStorage.setItem("vide.sheets." + curProject.id, JSON.stringify(sheetsAll));
+    localStorage.setItem("vide.sheets.dead." + curProject.id, JSON.stringify(sm.dead));
     insp.key = null; await inspInit();
     sheetsKey = null; await sheetsLoad();
     if (seq.layers.length) { seqBuild(); seqRender(); }
     actRender();
     const nNew = merged.stops.length - local.stops.length, rNew = merged.records.length - local.records.length;
     shMsg(`同步完成（${new Date().toLocaleTimeString("zh-TW", { hour12: false })}）：站點 ${merged.stops.length}（從共用檔新增 ${Math.max(0, nNew)}）、巡檢紀錄 ${merged.records.length}（新增 ${Math.max(0, rNew)}）、圖紙 ${sheetsAll.length}。${file ? "" : "\n共用檔已建立在專案根目錄。"}`);
-  } catch (e) { shMsg("同步失敗（階段 " + shStage + "）：" + String(e && e.message || e)); } finally { btn.disabled = false; }
+  } catch (e) { shMsg("同步失敗：" + String(e && e.message || e)); } finally { btn.disabled = false; }
 });
 
 main();
 </script>
 <script src="bid.js?v=3"></script>
+<script src="diary.js?v=2"></script>
 </body>
 </html>
