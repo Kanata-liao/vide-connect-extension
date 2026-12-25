@@ -191,10 +191,10 @@
     <button id="btnTodoProbe">測試待辦 API</button>
     <button class="act" id="btnMenu">設定左側選單</button>
   </div>
-  <div id="shBox" style="display:none">
+  <div id="shBox">
   <h3>共用資料（專案檔案）</h3>
   <div class="row"><button class="act" id="btnShSync">同步巡檢與進度</button></div>
-  <div id="shMsg" class="muted" style="white-space:pre-line">把這個模型的巡檢站點、巡檢紀錄、實際進度、WBS 排程與圖紙清單，和專案根目錄的「VIDE共用資料.json」合併。第一次需在 Connect 跳出的授權提示按「允許」。</div>
+  <div id="shSyncMsg" class="muted" style="white-space:pre-line">把這個模型的巡檢站點、巡檢紀錄、實際進度、WBS 排程與圖紙清單，和專案根目錄的「VIDE共用資料.json」合併。第一次需在 Connect 跳出的授權提示按「允許」。</div>
   </div>
   <h3>事件記錄</h3>
   <div id="log"></div>
@@ -1570,6 +1570,13 @@ async function sheetsLoad() {
   }
   sheetsRender();
 }
+const sheetsDeadKey = () => sheetsKey.replace("vide.sheets.", "vide.sheets.dead.");
+function sheetsMarkDead(no) {
+  let d = {};
+  try { d = JSON.parse(localStorage.getItem(sheetsDeadKey()) || "{}"); } catch (e) {}
+  d[no] = Date.now();
+  try { localStorage.setItem(sheetsDeadKey(), JSON.stringify(d)); } catch (e) {}
+}
 const sheetsSave = () => { try { localStorage.setItem(sheetsKey, JSON.stringify(sheets)); } catch (e) {} };
 function sheetsRender() {
   document.querySelectorAll(".sheetSel").forEach(sel => {
@@ -1586,7 +1593,7 @@ function sheetsRender() {
     const del = d.querySelector("[data-x]");
     del.onclick = () => {
       if (del.dataset.arm !== "1") { del.dataset.arm = "1"; del.textContent = "再按一次確認刪除"; return; }
-      sheets.splice(i, 1); sheetsSave(); sheetsRender();
+      sheetsMarkDead(x.no); sheets.splice(i, 1); sheetsSave(); sheetsRender();
     };
     L.appendChild(d);
   });
@@ -1609,7 +1616,7 @@ $("btnSheetAdd").onclick = guard(async () => {
   if (/[⟦⟧]/.test(no)) return m("圖號不能含 ⟦ ⟧。");
   if (!sheetOk(url)) return m("連結必須是 https 的 trimble.com 網址（從 Connect 網址列複製）。");
   if (sheets.some(s => s.no === no)) return m("圖號已存在，請先刪除舊的再加入。");
-  sheets.push({ no, name, url }); sheetsSave();
+  sheets.push({ no, name, url, t: Date.now() }); sheetsSave();
   $("shNo").value = ""; $("shName").value = ""; $("shUrl").value = "";
   m(`已加入圖紙：${no}（共 ${sheets.length} 張）`); sheetsRender();
 });
@@ -1678,7 +1685,7 @@ $("btnNewView").onclick = guard(async () => {
 
 // ---- 共用巡檢與進度（專案根目錄 JSON 檔，手動同步＋合併）----
 const SH_NAME = "VIDE共用資料.json";
-const shMsg = t => { $("shMsg").textContent = t; };
+const shMsg = t => { $("shSyncMsg").textContent = t; };
 const shParse = (txt, d) => { try { return JSON.parse(txt || ""); } catch (e) { return d; } };
 const shGet = k => shParse(localStorage.getItem(k), null);
 function shDeep(o, test, depth = 0) {
@@ -1753,10 +1760,13 @@ function shMerge(a, b) {
   const useA = (a.schT || 0) >= (b.schT || 0);
   return { stops, dead, records: records.slice(-50), act, sch: useA ? a.sch : b.sch, schT: Math.max(a.schT || 0, b.schT || 0) };
 }
-function shMergeSheets(a, b) {
-  const out = (a || []).slice(), has = new Set(out.map(x => x.no));
-  (b || []).forEach(x => { if (!has.has(x.no)) out.push(x); });
-  return out;
+// 同圖號取較新的一筆；刪除時間晚於新增時間者移除
+function shMergeSheets(a, b, deadA, deadB) {
+  const dead = Object.assign({}, deadB || {});
+  Object.entries(deadA || {}).forEach(([k, t]) => { dead[k] = Math.max(t, dead[k] || 0); });
+  const byNo = new Map();
+  (a || []).concat(b || []).forEach(x => { const l = byNo.get(x.no); if (!l || (x.t || 0) > (l.t || 0)) byNo.set(x.no, x); });
+  return { list: [...byNo.values()].filter(x => !dead[x.no] || (x.t || 0) > dead[x.no]), dead };
 }
 $("btnShSync").onclick = guard(async () => {
   const btn = $("btnShSync"); btn.disabled = true;
@@ -1773,10 +1783,11 @@ $("btnShSync").onclick = guard(async () => {
     const local = shLocal(ids);
     const merged = shMerge(local, rm);
     const sheetsLocal = shGet("vide.sheets." + curProject.id) || [];
-    const sheetsAll = shMergeSheets(sheetsLocal, remote && remote.sheets);
+    const sm = shMergeSheets(sheetsLocal, remote && remote.sheets, shGet("vide.sheets.dead." + curProject.id), remote && remote.sheetsDead);
+    const sheetsAll = sm.list;
     const out = Object.assign({ v: 1 }, remote || {});
     out.models = Object.assign({}, (remote && remote.models) || {});
-    out.models[ids] = merged; out.sheets = sheetsAll;
+    out.models[ids] = merged; out.sheets = sheetsAll; out.sheetsDead = sm.dead;
     out.saved = new Date().toISOString(); out.by = localStorage.getItem("vide.insp.who") || "";
     shMsg("上傳合併結果…");
     await shWrite(root, out);
@@ -1788,6 +1799,7 @@ $("btnShSync").onclick = guard(async () => {
     localStorage.setItem("vide.seq.sch." + ids, JSON.stringify(merged.sch || {}));
     localStorage.setItem("vide.seq.sch." + ids + ".t", String(merged.schT || 0));
     localStorage.setItem("vide.sheets." + curProject.id, JSON.stringify(sheetsAll));
+    localStorage.setItem("vide.sheets.dead." + curProject.id, JSON.stringify(sm.dead));
     insp.key = null; await inspInit();
     sheetsKey = null; await sheetsLoad();
     if (seq.layers.length) { seqBuild(); seqRender(); }
