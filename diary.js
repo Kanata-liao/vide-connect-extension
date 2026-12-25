@@ -41,7 +41,8 @@ function diaryRender() {
   $("dyList").querySelectorAll("[data-x]").forEach(a => a.onclick = () => {
     const d = a.dataset.x;
     if (diary.del !== d) { diary.del = d; diaryRender(); return; }
-    diary.del = ""; diary.list = diary.list.filter(x => x.date !== d); diaryStore(); diaryRender();
+    diary.del = ""; diary.list = diary.list.filter(x => x.date !== d); diaryStore();
+    if ($("dyDate").value === d) diaryOpen(d); else diaryRender();
     diaryMsg(`已刪除 ${d}。`);
   });
 }
